@@ -1,0 +1,14 @@
+# Godot 4+ cache e imports
+.godot/
+.import/
+
+# Build / export Android (mantemos export_presets.cfg versionado, mas não os artefatos gerados)
+android/build/
+android/.gradle/
+*.apk
+*.aab
+
+# Editores / SO
+.vscode/
+.DS_Store
+Thumbs.db

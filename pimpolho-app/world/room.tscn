@@ -1,0 +1,79 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://world/room.gd" id="1"]
+[ext_resource type="PackedScene" path="res://pimpolho/pimpolho.tscn" id="2"]
+[ext_resource type="Script" path="res://audio/voice_recorder.gd" id="3"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="4"]
+[ext_resource type="Script" path="res://world/interactive_object.gd" id="5"]
+
+[node name="Room" type="Node2D"]
+script = ExtResource("1")
+y_sort_enabled = true
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 1280.0
+offset_bottom = 720.0
+color = Color(0.09, 0.11, 0.16, 1)
+
+[node name="InteractiveObjects" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="Bed" type="Node2D" parent="InteractiveObjects"]
+position = Vector2(150, 460)
+script = ExtResource("5")
+need = 0
+display_name = "Cama"
+
+[node name="BedBody" type="Polygon2D" parent="InteractiveObjects/Bed"]
+polygon = PackedVector2Array(-70, 20, 70, 20, 70, 55, -70, 55)
+color = Color(0.32, 0.29, 0.5, 1)
+
+[node name="BedPillow" type="Polygon2D" parent="InteractiveObjects/Bed"]
+polygon = PackedVector2Array(-58, 2, -16, 2, -16, 22, -58, 22)
+color = Color(0.85, 0.85, 0.92, 1)
+
+[node name="InteractionPoint" type="Marker2D" parent="InteractiveObjects/Bed"]
+position = Vector2(0, 15)
+
+[node name="Toy" type="Node2D" parent="InteractiveObjects"]
+position = Vector2(1100, 560)
+script = ExtResource("5")
+need = 1
+display_name = "Brinquedo"
+interaction_duration = 5.0
+
+[node name="ToyBody" type="Polygon2D" parent="InteractiveObjects/Toy"]
+polygon = PackedVector2Array(0, -20, 7.7, -18.5, 14.1, -14.1, 18.5, -7.7, 20, 0, 18.5, 7.7, 14.1, 14.1, 7.7, 18.5, 0, 20, -7.7, 18.5, -14.1, 14.1, -18.5, 7.7, -20, 0, -18.5, -7.7, -14.1, -14.1, -7.7, -18.5)
+color = Color(0.95, 0.55, 0.2, 1)
+
+[node name="ToyEarL" type="Polygon2D" parent="InteractiveObjects/Toy"]
+polygon = PackedVector2Array(-14, -18, -4, -18, -9, -32)
+color = Color(0.8, 0.45, 0.15, 1)
+
+[node name="ToyEarR" type="Polygon2D" parent="InteractiveObjects/Toy"]
+polygon = PackedVector2Array(4, -18, 14, -18, 9, -32)
+color = Color(0.8, 0.45, 0.15, 1)
+
+[node name="ToyHighlight" type="Polygon2D" parent="InteractiveObjects/Toy"]
+polygon = PackedVector2Array(-6, -16, -1.9, -14.7, 0.7, -11.2, 0.7, -6.8, -1.9, -3.3, -6, -2, -10.1, -3.3, -12.7, -6.8, -12.7, -11.2, -10.1, -14.7)
+color = Color(0.98, 0.85, 0.3, 1)
+
+[node name="InteractionPoint" type="Marker2D" parent="InteractiveObjects/Toy"]
+position = Vector2(0, 30)
+
+[node name="Pimpolho" parent="." instance=ExtResource("2")]
+unique_name_in_owner = true
+position = Vector2(640, 460)
+
+[node name="Foreground" type="Node2D" parent="."]
+
+[node name="VoiceRecorder" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("3")
+
+[node name="MicPlayer" type="AudioStreamPlayer" parent="VoiceRecorder"]
+
+[node name="UI" type="Node" parent="."]
+
+[node name="HUD" parent="UI" instance=ExtResource("4")]
+unique_name_in_owner = true

@@ -1,0 +1,401 @@
+extends Node
+## Suite de testes automatizados pro Life System (v0.4/v0.5 + revisão de
+## estabilização + infra da Fase 2). Roda os ARQUIVOS REAIS do projeto do
+## Pedro (copiados do PC dele) dentro do motor Godot de verdade, headless —
+## não é uma reimplementação da lógica, é o código shipado sendo executado.
+##
+## Uso: godot --headless --path <project> --script test_main.gd
+
+var _pass := 0
+var _fail := 0
+var room: Node
+var pimpolho: CharacterBody2D
+var state_machine
+var life_controller
+var bed: InteractiveObject
+var toy: InteractiveObject
+
+func _check(label: String, cond: bool) -> void:
+	if cond:
+		_pass += 1
+		print("  PASS: ", label)
+	else:
+		_fail += 1
+		print("  FAIL: ", label)
+
+func _approx(a: float, b: float, eps: float = 0.05) -> bool:
+	return absf(a - b) <= eps
+
+func _wait_until(predicate: Callable, timeout_sec: float, poll_sec: float = 0.02) -> bool:
+	var start_ms := Time.get_ticks_msec()
+	while not predicate.call():
+		if (Time.get_ticks_msec() - start_ms) / 1000.0 > timeout_sec:
+			return false
+		await get_tree().create_timer(poll_sec).timeout
+	return true
+
+func _ready() -> void:
+	Engine.time_scale = 60.0  # acelera Tweens/timers pra rodar o teste rápido
+
+	print("\n=== 1. PimpolhoNeeds (unidade, lógica pura) ===")
+	_test_needs()
+
+	print("\n=== 2. PimpolhoDecisionSystem (unidade, lógica pura) ===")
+	_test_decision_system()
+
+	print("\n=== 3. InteractiveObject + find_for (grupo real, sem cena completa) ===")
+	await _test_interactive_object_isolated()
+
+	print("\n=== 4. Integração: instanciando a room.tscn real ===")
+	var packed: PackedScene = load("res://world/room.tscn")
+	room = packed.instantiate()
+	add_child(room)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	pimpolho = room.get_node("Pimpolho")
+	state_machine = pimpolho.get_node("StateMachine")
+	life_controller = pimpolho.get_node("LifeController")
+	bed = room.get_node("InteractiveObjects/Bed")
+	toy = room.get_node("InteractiveObjects/Toy")
+
+	_check("room.tscn instanciou sem erro", room != null)
+	_check("Pimpolho encontrado", pimpolho != null)
+	_check("StateMachine encontrado", state_machine != null)
+	_check("LifeController encontrado", life_controller != null)
+	_check("Bed encontrado em InteractiveObjects/Bed", bed != null)
+	_check("Toy encontrado em InteractiveObjects/Toy", toy != null)
+	_check("Bed.need == ENERGY", bed.need == PimpolhoNeeds.Kind.ENERGY)
+	_check("Toy.need == CURIOSITY", toy.need == PimpolhoNeeds.Kind.CURIOSITY)
+	_check("Estado inicial é IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+
+	print("\n=== 5. Ciclo de sono (energia -> cama -> Sleeping -> acorda -> libera) ===")
+	await _test_sleep_cycle()
+
+	print("\n=== 6. Ciclo de brincar + regressão do bug corrigido (roleta pausada) ===")
+	await _test_play_cycle_and_bugfix()
+
+	print("\n=== 7. Fallbacks sem objeto livre (não pode travar nem dar erro) ===")
+	_test_fallbacks()
+
+	print("\n=== 8. walkable_area / _clamped (Fase 2) ===")
+	_test_walkable_area()
+
+	print("\n=== 9. get_debug_target_info (HUD) ===")
+	_test_debug_target_info()
+
+	print("\n================================================")
+	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
+	print("================================================\n")
+	get_tree().quit(1 if _fail > 0 else 0)
+
+# ---------------------------------------------------------------------------
+# 1. PimpolhoNeeds
+# ---------------------------------------------------------------------------
+func _test_needs() -> void:
+	var n := PimpolhoNeeds.new()
+	_check("defaults: energy=80", _approx(n.energy, 80.0))
+	_check("defaults: curiosity=30", _approx(n.curiosity, 30.0))
+	_check("defaults: social=70", _approx(n.social, 70.0))
+
+	n.update(60.0, false)
+	_check("update(60s, acordado): energy cai pra ~70", _approx(n.energy, 70.0))
+	_check("update(60s, acordado): curiosity sobe pra ~55", _approx(n.curiosity, 55.0))
+	_check("update(60s, acordado): social cai pra ~53.33", _approx(n.social, 53.333, 0.1))
+
+	var n2 := PimpolhoNeeds.new()
+	n2.energy = 80.0
+	n2.update(30.0, true)
+	_check("update(30s, dormindo): energy satura em 100 (não passa)", _approx(n2.energy, 100.0))
+	_check("update(dormindo): curiosity não muda", _approx(n2.curiosity, 30.0))
+	_check("update(dormindo): social não muda", _approx(n2.social, 70.0))
+
+	var n3 := PimpolhoNeeds.new()
+	n3.curiosity = 50.0
+	n3.on_explore()
+	_check("on_explore(): curiosity -18", _approx(n3.curiosity, 32.0))
+	n3.on_play()
+	_check("on_play(): curiosity -60 (bem mais que on_explore)", _approx(n3.curiosity, max(0.0, 32.0 - 60.0)))
+
+	var n4 := PimpolhoNeeds.new()
+	n4.social = 50.0
+	n4.curiosity = 50.0
+	n4.on_user_interaction()
+	_check("on_user_interaction(): social +30", _approx(n4.social, 80.0))
+	_check("on_user_interaction(): curiosity -10", _approx(n4.curiosity, 40.0))
+
+	# mood() — ordem de prioridade importa
+	var m := PimpolhoNeeds.new()
+	m.energy = 10.0; m.social = 90.0; m.curiosity = 90.0
+	_check("mood: energy<25 vence mesmo com social/curiosity altos -> SLEEPY",
+		m.mood() == PimpolhoEmotion.Emotion.SLEEPY)
+
+	m.energy = 80.0; m.social = 10.0; m.curiosity = 90.0
+	_check("mood: social<25 vence curiosity>75 (quando energy ok) -> SAD",
+		m.mood() == PimpolhoEmotion.Emotion.SAD)
+
+	m.energy = 80.0; m.social = 80.0; m.curiosity = 90.0
+	_check("mood: curiosity>75 (resto ok) -> FOCUSED",
+		m.mood() == PimpolhoEmotion.Emotion.FOCUSED)
+
+	m.energy = 70.0; m.social = 70.0; m.curiosity = 30.0
+	_check("mood: energy>60 e social>60, curiosity normal -> HAPPY",
+		m.mood() == PimpolhoEmotion.Emotion.HAPPY)
+
+	m.energy = 50.0; m.social = 50.0; m.curiosity = 30.0
+	_check("mood: nada extremo -> NORMAL",
+		m.mood() == PimpolhoEmotion.Emotion.NORMAL)
+
+	# persistência
+	var p := PimpolhoNeeds.new()
+	p.energy = 42.0; p.curiosity = 17.0; p.social = 88.0
+	var d := p.to_dict()
+	var p2 := PimpolhoNeeds.new()
+	p2.from_dict(d)
+	_check("to_dict/from_dict: round-trip exato", p2.energy == 42.0 and p2.curiosity == 17.0 and p2.social == 88.0)
+
+	var p3 := PimpolhoNeeds.new()
+	p3.social = 33.0
+	p3.from_dict({"energy": 10.0})  # sem "social" -> mantém o valor atual
+	_check("from_dict: chave ausente mantém valor atual (social)", p3.social == 33.0)
+	_check("from_dict: chave presente aplica (energy)", p3.energy == 10.0)
+
+	var p4 := PimpolhoNeeds.new()
+	p4.from_dict({"energy": 500.0, "curiosity": -50.0})
+	_check("from_dict: clampa valor acima do máximo (energy)", p4.energy == 100.0)
+	_check("from_dict: clampa valor abaixo do mínimo (curiosity)", p4.curiosity == 0.0)
+
+# ---------------------------------------------------------------------------
+# 2. PimpolhoDecisionSystem
+# ---------------------------------------------------------------------------
+func _test_decision_system() -> void:
+	# Cooldown: uma única ação, pedida duas vezes seguidas sem passar o
+	# cooldown -> segunda vez devolve null (nada disponível).
+	var b1 := PimpolhoDecisionSystem.new()
+	b1.add("x", 1.0, 5.0, Callable())
+	var needs0 := PimpolhoNeeds.new()
+	var d1 := b1.decide(0.0, 100.0, needs0)
+	_check("cooldown: primeira chamada escolhe a única ação", d1 != null and d1.id == "x")
+	var d2 := b1.decide(1.0, 100.0, needs0)
+	_check("cooldown: segunda chamada (1s depois, cooldown 5s) devolve null", d2 == null)
+	var d3 := b1.decide(6.0, 100.0, needs0)
+	_check("cooldown: depois do cooldown passar, escolhe de novo", d3 != null and d3.id == "x")
+
+	# SLEEP_MIN_IDLE_TIME: sleep não disponível com idle_time baixo.
+	var b2 := PimpolhoDecisionSystem.new()
+	b2.add("sleep", 1.0, 0.0, Callable())
+	_check("sleep bloqueado com idle_time < 25s", b2.decide(0.0, 10.0, needs0) == null)
+	_check("sleep liberado com idle_time >= 25s", b2.decide(0.0, 30.0, needs0) != null)
+
+	# Anti-repetição: histórico forçado manualmente, checa o filtro de _available.
+	var b3 := PimpolhoDecisionSystem.new()
+	b3.add("a", 1.0, 0.0, Callable())
+	b3.add("b", 1.0, 0.0, Callable())
+	b3._recent_history = ["a", "a"]
+	var candidates: Array = b3._available(100.0, 100.0)
+	var ids: Array = candidates.map(func(d): return d.id)
+	_check("anti-repetição: 'a' usado recentemente é filtrado, resta só 'b'",
+		ids.size() == 1 and ids[0] == "b")
+
+	# Pesos reagem às necessidades: sonolência alta favorece sleep/yawn,
+	# curiosidade alta favorece wander/look_around. Teste estatístico (sem
+	# depender de uma rolagem só, que é aleatória).
+	var trials := 3000
+	var low_energy_sleep_hits := 0
+	var high_energy_sleep_hits := 0
+	for i in trials:
+		var brain_low := PimpolhoDecisionSystem.new()
+		brain_low.add("idle", 5.0, 0.0, Callable())
+		brain_low.add("wander", 3.0, 0.0, Callable())
+		brain_low.add("look_around", 2.5, 0.0, Callable())
+		brain_low.add("gesture", 2.0, 0.0, Callable())
+		brain_low.add("yawn", 0.6, 0.0, Callable())
+		brain_low.add("sleep", 0.15, 0.0, Callable())
+		var needs_low := PimpolhoNeeds.new()
+		needs_low.energy = 2.0  # sleepiness ~0.98
+		var pick_low := brain_low.decide(1000.0, 1000.0, needs_low)
+		if pick_low.id == "sleep" or pick_low.id == "yawn":
+			low_energy_sleep_hits += 1
+
+		var brain_high := PimpolhoDecisionSystem.new()
+		brain_high.add("idle", 5.0, 0.0, Callable())
+		brain_high.add("wander", 3.0, 0.0, Callable())
+		brain_high.add("look_around", 2.5, 0.0, Callable())
+		brain_high.add("gesture", 2.0, 0.0, Callable())
+		brain_high.add("yawn", 0.6, 0.0, Callable())
+		brain_high.add("sleep", 0.15, 0.0, Callable())
+		var needs_high := PimpolhoNeeds.new()
+		needs_high.energy = 95.0  # sleepiness ~0.05
+		var pick_high := brain_high.decide(1000.0, 1000.0, needs_high)
+		if pick_high.id == "sleep" or pick_high.id == "yawn":
+			high_energy_sleep_hits += 1
+
+	var low_rate := float(low_energy_sleep_hits) / trials
+	var high_rate := float(high_energy_sleep_hits) / trials
+	print("    (estatística: sleep/yawn escolhido %.1f%% com energia crítica vs %.1f%% com energia alta, %d trials)" % [low_rate * 100.0, high_rate * 100.0, trials])
+	_check("sonolência: sleep/yawn MUITO mais provável com energia crítica que com energia alta",
+		low_rate > high_rate * 3.0 and low_rate > 0.15)
+
+# ---------------------------------------------------------------------------
+# 3. InteractiveObject isolado (grupo real da SceneTree, sem a cena completa)
+# ---------------------------------------------------------------------------
+func _test_interactive_object_isolated() -> void:
+	var obj_a := InteractiveObject.new()
+	obj_a.need = PimpolhoNeeds.Kind.ENERGY
+	obj_a.display_name = "TesteA"
+	var obj_b := InteractiveObject.new()
+	obj_b.need = PimpolhoNeeds.Kind.ENERGY
+	obj_b.display_name = "TesteB"
+	add_child(obj_a)
+	add_child(obj_b)
+	await get_tree().process_frame
+
+	var found := InteractiveObject.find_for(get_tree(), PimpolhoNeeds.Kind.ENERGY)
+	_check("find_for: acha um objeto livre do tipo certo", found == obj_a or found == obj_b)
+
+	obj_a.occupy()
+	obj_b.occupy()
+	var found2 := InteractiveObject.find_for(get_tree(), PimpolhoNeeds.Kind.ENERGY)
+	_check("find_for: devolve null quando todos estão ocupados", found2 == null)
+
+	obj_a.release()
+	var found3 := InteractiveObject.find_for(get_tree(), PimpolhoNeeds.Kind.ENERGY)
+	_check("find_for: volta a achar depois de liberar", found3 == obj_a)
+
+	var found_wrong_kind := InteractiveObject.find_for(get_tree(), PimpolhoNeeds.Kind.CURIOSITY)
+	_check("find_for: não confunde Kind diferente (ENERGY != CURIOSITY)", found_wrong_kind == null)
+
+	_check("interaction_position() sem InteractionPoint cai pra global_position",
+		obj_a.interaction_position() == obj_a.global_position)
+
+	obj_a.queue_free()
+	obj_b.queue_free()
+	await get_tree().process_frame
+
+# ---------------------------------------------------------------------------
+# 5. Ciclo de sono
+# ---------------------------------------------------------------------------
+func _test_sleep_cycle() -> void:
+	life_controller.sleep_min_duration = 1.5
+	life_controller.sleep_max_duration = 2.0
+	life_controller.get_needs().energy = 5.0
+
+	_check("pré-condição: Bed está livre", not bed.is_occupied)
+	_check("pré-condição: estado é IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+
+	life_controller._go_to_sleep()
+	_check("ao decidir dormir: Bed fica ocupada imediatamente", bed.is_occupied)
+	_check("ao decidir dormir: _traveling_to_object fica true (viagem em curso)",
+		life_controller._traveling_to_object)
+	_check("ao decidir dormir: ainda não entrou em Sleeping (está a caminho)",
+		state_machine.current_state == PimpolhoState.State.IDLE)
+
+	var arrived := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 10.0)
+	_check("chegou na cama e entrou em Sleeping", arrived)
+	_check("_traveling_to_object volta a false ao chegar", not life_controller._traveling_to_object)
+
+	var woke := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.IDLE, 10.0)
+	_check("acordou sozinho (voltou pra IDLE)", woke)
+	_check("Bed foi liberada ao acordar", not bed.is_occupied)
+	_check("_current_bed voltou a null", life_controller._current_bed == null)
+	_check("_current_target voltou a null", life_controller._current_target == null)
+	_check("energia recuperou dormindo (> 5 original)", life_controller.get_needs().energy > 5.0)
+
+# ---------------------------------------------------------------------------
+# 6. Ciclo de brincar + regressão do bug (roleta pausada durante TODA a
+#    interação, não só a viagem)
+# ---------------------------------------------------------------------------
+func _test_play_cycle_and_bugfix() -> void:
+	toy.interaction_duration = 1.0
+	life_controller.get_needs().curiosity = 90.0
+
+	_check("pré-condição: Toy está livre", not toy.is_occupied)
+
+	life_controller._last_action_id = "__sentinela_antes_do_bug__"
+	life_controller._go_play_with(toy)
+
+	_check("ao decidir brincar: Toy fica ocupado imediatamente", toy.is_occupied)
+	_check("ao decidir brincar: _traveling_to_object fica true", life_controller._traveling_to_object)
+
+	# Regressão do bug: chamar _on_tick() várias vezes DURANTE a viagem e a
+	# brincadeira não pode mudar _last_action_id nem o estado — isso é
+	# exatamente o que estava quebrado antes da correção (a roleta ficava
+	# livre assim que ele CHEGAVA no brinquedo, antes de terminar de brincar).
+	var tick_interference := false
+	for i in 8:
+		await get_tree().create_timer(0.08).timeout
+		life_controller._on_tick()
+		if life_controller._last_action_id != "__sentinela_antes_do_bug__":
+			tick_interference = true
+		if state_machine.current_state != PimpolhoState.State.IDLE:
+			tick_interference = true
+		if not toy.is_occupied and life_controller._traveling_to_object:
+			tick_interference = true
+	_check("BUGFIX: _on_tick() chamado durante viagem+brincadeira NUNCA consultou o cérebro de novo",
+		not tick_interference)
+
+	var finished := await _wait_until(func(): return not life_controller._traveling_to_object, 10.0)
+	_check("brincadeira terminou (viagem + interaction_duration completos)", finished)
+	_check("Toy foi liberado ao terminar de brincar", not toy.is_occupied)
+	# -60 de on_play() é parcialmente compensado pela subida ambiente de
+	# curiosity (acordado, não explorando) durante o tempo de viagem+espera —
+	# por isso a margem é folgada (35), não os 60 exatos: o que importa aqui é
+	# que a queda é CLARAMENTE maior que os -18 de um on_explore comum.
+	_check("curiosidade caiu bem mais que um on_explore comum (efeito do on_play)",
+		life_controller.get_needs().curiosity <= 90.0 - 35.0)
+	_check("_current_target voltou a null depois de brincar", life_controller._current_target == null)
+
+# ---------------------------------------------------------------------------
+# 7. Fallbacks sem objeto livre
+# ---------------------------------------------------------------------------
+func _test_fallbacks() -> void:
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	bed.is_occupied = true
+	toy.is_occupied = true
+
+	life_controller.get_needs().energy = 5.0
+	life_controller._go_to_sleep()
+	_check("sem cama livre: cai pro fallback e dorme na hora (síncrono, sem travar)",
+		state_machine.current_state == PimpolhoState.State.SLEEPING)
+	state_machine.change_state(PimpolhoState.State.IDLE)  # o wake timer antigo vai no-opar sozinho
+
+	var before_pos: Vector2 = pimpolho.position
+	life_controller.get_needs().curiosity = 95.0
+	life_controller._wander()
+	_check("sem brinquedo livre: _wander() não trava nem entra em modo 'indo brincar'",
+		not life_controller._traveling_to_object)
+
+	bed.is_occupied = false
+	toy.is_occupied = false
+	pimpolho.position = before_pos
+
+# ---------------------------------------------------------------------------
+# 8. walkable_area / _clamped (Fase 2)
+# ---------------------------------------------------------------------------
+func _test_walkable_area() -> void:
+	var area: Rect2 = life_controller.walkable_area
+	var inside := Vector2(area.position.x + area.size.x * 0.5, area.position.y + area.size.y * 0.5)
+	_check("_clamped: ponto já dentro da área não muda", life_controller._clamped(inside) == inside)
+
+	var far_outside := Vector2(-99999.0, 99999.0)
+	var clamped: Vector2 = life_controller._clamped(far_outside)
+	var min_pos: Vector2 = area.position
+	var max_pos: Vector2 = area.position + area.size
+	_check("_clamped: ponto bem fora da área volta pra dentro dos limites (X)",
+		clamped.x >= min_pos.x and clamped.x <= max_pos.x)
+	_check("_clamped: ponto bem fora da área volta pra dentro dos limites (Y)",
+		clamped.y >= min_pos.y and clamped.y <= max_pos.y)
+
+# ---------------------------------------------------------------------------
+# 9. get_debug_target_info (HUD)
+# ---------------------------------------------------------------------------
+func _test_debug_target_info() -> void:
+	_check("sem objeto em uso: devolve '—'", life_controller.get_debug_target_info() == "—")
+
+	bed.occupy()
+	life_controller._current_target = bed
+	var info: String = life_controller.get_debug_target_info()
+	_check("com objeto em uso: menciona o display_name", info.find(bed.display_name) != -1)
+	_check("com objeto em uso: menciona 'ocupado'", info.find("ocupado") != -1)
+	bed.release()
+	life_controller._current_target = null

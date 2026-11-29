@@ -1,0 +1,32 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://pimpolho/pimpolho.gd" id="1"]
+[ext_resource type="Script" path="res://pimpolho/state_machine.gd" id="2"]
+[ext_resource type="Texture2D" path="res://pimpolho/sprites/expressions/pimpolho_normal.png" id="3"]
+[ext_resource type="Script" path="res://pimpolho/life/life_controller.gd" id="4"]
+
+[node name="Pimpolho" type="CharacterBody2D"]
+script = ExtResource("1")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("3")
+
+[node name="EyelidL" type="Polygon2D" parent="Sprite2D"]
+position = Vector2(2, -8)
+scale = Vector2(1, 0)
+polygon = PackedVector2Array(-7, -13, 7, -13, 7, 13, -7, 13)
+color = Color(0.9843, 0.9804, 0.9804, 1)
+
+[node name="EyelidR" type="Polygon2D" parent="Sprite2D"]
+position = Vector2(24, -10)
+scale = Vector2(1, 0)
+polygon = PackedVector2Array(-6, -13, 6, -13, 6, 13, -6, 13)
+color = Color(0.9843, 0.9804, 0.9804, 1)
+
+[node name="VoicePlayback" type="AudioStreamPlayer2D" parent="."]
+
+[node name="StateMachine" type="Node" parent="."]
+script = ExtResource("2")
+
+[node name="LifeController" type="Node" parent="."]
+script = ExtResource("4")
