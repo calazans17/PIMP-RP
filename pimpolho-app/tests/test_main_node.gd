@@ -4,7 +4,11 @@ extends Node
 ## Pedro (copiados do PC dele) dentro do motor Godot de verdade, headless —
 ## não é uma reimplementação da lógica, é o código shipado sendo executado.
 ##
-## Uso: godot --headless --path <project> --script test_main.gd
+## Uso (a partir da raiz do repo):
+##   godot --headless --path pimpolho-app --import
+##   godot --headless --path pimpolho-app res://tests/test_main.tscn
+## Sai com código 0 se tudo passou, 1 se algum teste falhou (é o que o CI
+## em .github/workflows/tests.yml usa).
 
 var _pass := 0
 var _fail := 0
@@ -71,6 +75,9 @@ func _ready() -> void:
 
 	print("\n=== 5. Ciclo de sono (energia -> cama -> Sleeping -> acorda -> libera) ===")
 	await _test_sleep_cycle()
+
+	print("\n=== 5b. Acordado na mão durante o sono libera a cama (APP-010) ===")
+	await _test_manual_wake_releases_bed()
 
 	print("\n=== 6. Ciclo de brincar + regressão do bug corrigido (roleta pausada) ===")
 	await _test_play_cycle_and_bugfix()
@@ -300,6 +307,39 @@ func _test_sleep_cycle() -> void:
 	_check("_current_bed voltou a null", life_controller._current_bed == null)
 	_check("_current_target voltou a null", life_controller._current_target == null)
 	_check("energia recuperou dormindo (> 5 original)", life_controller.get_needs().energy > 5.0)
+
+# ---------------------------------------------------------------------------
+# 5b. Regressão APP-010: acordar na mão (tecla 1/2) enquanto dorme na cama
+#     tem que liberar a cama — antes ela ficava ocupada pra sempre e todo
+#     sono seguinte caía no fallback "dorme onde estiver".
+# ---------------------------------------------------------------------------
+func _test_manual_wake_releases_bed() -> void:
+	life_controller.get_needs().energy = 5.0
+	_check("pré-condição: Bed está livre", not bed.is_occupied)
+
+	life_controller._go_to_sleep()
+	var arrived := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 10.0)
+	_check("chegou na cama e entrou em Sleeping", arrived)
+	_check("Bed ocupada enquanto dorme", bed.is_occupied)
+
+	state_machine.change_state(PimpolhoState.State.LISTENING)  # usuário "acordou" ele na mão
+	_check("APP-010: acordado na mão -> Bed liberada", not bed.is_occupied)
+	_check("APP-010: _current_bed voltou a null", life_controller._current_bed == null)
+	_check("APP-010: _current_target voltou a null", life_controller._current_target == null)
+
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	life_controller._go_to_sleep()
+	# Ele ainda está em cima da cama, então move_to pode chegar na hora
+	# (síncrono) — por isso checa _current_bed, não _traveling_to_object. No
+	# fallback "dorme onde estiver" _current_bed nunca é preenchido.
+	_check("APP-010: próximo sono usa a cama de novo (não cai no fallback)",
+		bed.is_occupied and life_controller._current_bed == bed)
+
+	# Deixa tudo limpo pros próximos testes: dorme, acorda sozinho, libera.
+	await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 10.0)
+	var woke := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.IDLE, 10.0)
+	_check("acordou sozinho depois do segundo sono", woke)
+	_check("Bed livre no fim", not bed.is_occupied)
 
 # ---------------------------------------------------------------------------
 # 6. Ciclo de brincar + regressão do bug (roleta pausada durante TODA a

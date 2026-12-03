@@ -192,6 +192,8 @@ func _notification(what: int) -> void:
 
 func _on_state_changed(new_state: PimpolhoState.State) -> void:
 	_idle_time = 0.0
+	if new_state != PimpolhoState.State.SLEEPING:
+		_release_bed_if_awake()
 	if new_state == PimpolhoState.State.SLEEPING:
 		_schedule_wake_up()
 	elif new_state == PimpolhoState.State.LISTENING:
@@ -394,20 +396,32 @@ func _go_to_sleep() -> void:
 ## Ainda não existe uma "necessidade" decidindo QUANDO acordar de propósito —
 ## por hoje ele acorda sozinho depois de um tempo aleatório, de volta pra
 ## IDLE (a energia já deve estar bem melhor a essa altura — ver
-## pimpolho_needs.gd:update). Libera a cama, se usou uma, pra ficar livre de
-## novo pro próximo sono.
+## pimpolho_needs.gd:update). A cama é liberada por `_on_state_changed` (ver
+## `_release_bed_if_awake`), não aqui.
 func _schedule_wake_up() -> void:
 	_wake_id += 1
 	var my_id := _wake_id
 	get_tree().create_timer(randf_range(sleep_min_duration, sleep_max_duration)).timeout.connect(func():
 		if my_id == _wake_id and _state_machine.current_state == PimpolhoState.State.SLEEPING:
 			print("🌅 Acordou sozinho (energia %.0f)." % _needs.energy)
-			if _current_bed != null:
-				_current_bed.release()
-				_current_bed = null
-				_current_target = null
 			_state_machine.change_state(PimpolhoState.State.IDLE)
 	)
+
+## Libera a cama sempre que ele sai de Sleeping, por QUALQUER caminho — acordar
+## sozinho (`_schedule_wake_up`) ou ser acordado na mão (teclas 1–4, e no
+## futuro o Core). Correção de 03/12/2026 (APP-010): antes a cama só era
+## liberada dentro do timer de despertar, que não faz nada se o estado já
+## mudou; acordado na mão, a cama ficava ocupada pra sempre e todo sono
+## seguinte caía no fallback "dorme onde estiver".
+## Não mexe durante a VIAGEM até a cama (`_traveling_to_object`): nesse
+## trecho quem decide largar ou usar a cama é o callback de chegada em
+## `_go_to_sleep`.
+func _release_bed_if_awake() -> void:
+	if _current_bed == null or _traveling_to_object:
+		return
+	_current_bed.release()
+	_current_bed = null
+	_current_target = null
 
 ## Necessidades salvas em `user://` (pasta de dados do projeto no Godot —
 ## funciona igual dentro do editor ou num build exportado, sem precisar saber
