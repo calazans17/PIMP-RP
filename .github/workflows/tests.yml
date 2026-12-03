@@ -1,0 +1,33 @@
+name: Testes do Life System
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  godot-headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: "4.7-stable"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -sSLf -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+          chmod +x godot
+
+      - name: Importar assets do projeto
+        run: timeout 180 ./godot --headless --path pimpolho-app --import || true
+
+      - name: Rodar tests/test_main.tscn
+        run: |
+          set -o pipefail
+          timeout 300 ./godot --headless --path pimpolho-app res://tests/test_main.tscn 2>&1 | tee test-output.txt
+          # Se o script nem carregar (erro de parse), o Godot pode sair com 0
+          # sem rodar nada — exige a linha de resultado e zero falhas.
+          grep -q "RESULTADO:" test-output.txt
+          ! grep -q "  FAIL: " test-output.txt
