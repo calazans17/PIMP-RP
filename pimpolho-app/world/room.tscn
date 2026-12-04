@@ -1,10 +1,13 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://world/room.gd" id="1"]
 [ext_resource type="PackedScene" path="res://pimpolho/pimpolho.tscn" id="2"]
 [ext_resource type="Script" path="res://audio/voice_recorder.gd" id="3"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="4"]
 [ext_resource type="Script" path="res://world/interactive_object.gd" id="5"]
+[ext_resource type="Script" path="res://core/brain/brain_client.gd" id="6"]
+[ext_resource type="Script" path="res://core/brain/brain_actions.gd" id="7"]
+[ext_resource type="Script" path="res://ui/chat.gd" id="8"]
 
 [node name="Room" type="Node2D"]
 script = ExtResource("1")
@@ -77,3 +80,17 @@ script = ExtResource("3")
 
 [node name="HUD" parent="UI" instance=ExtResource("4")]
 unique_name_in_owner = true
+
+[node name="Chat" type="CanvasLayer" parent="UI"]
+unique_name_in_owner = true
+script = ExtResource("8")
+
+[node name="Brain" type="Node" parent="."]
+
+[node name="BrainClient" type="Node" parent="Brain"]
+unique_name_in_owner = true
+script = ExtResource("6")
+
+[node name="BrainActions" type="Node" parent="Brain"]
+unique_name_in_owner = true
+script = ExtResource("7")

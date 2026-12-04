@@ -27,6 +27,9 @@ extends Node2D
 @onready var state_machine: PimpolhoStateMachine = pimpolho.get_node("StateMachine")
 @onready var life_controller: PimpolhoLifeController = pimpolho.get_node("LifeController")
 @onready var hud: CanvasLayer = %HUD
+@onready var chat: CanvasLayer = %Chat
+@onready var brain_client: PimpolhoBrainClient = %BrainClient
+@onready var brain_actions: PimpolhoBrainActions = %BrainActions
 
 var _last_recording: AudioStreamWAV
 
@@ -41,10 +44,23 @@ func _ready() -> void:
 	hud.voice_recorder = voice_recorder
 	hud.life_controller = life_controller
 	voice_recorder.recording_finished.connect(hud._on_recording_finished)
+
+	# Cérebro v0: Godot <-> Core (ver core/brain/ e docs/protocolo.md). Sem
+	# Core rodando, nada disso atrapalha — ele segue vivo com o Life System.
+	brain_actions.pimpolho = pimpolho
+	brain_actions.state_machine = state_machine
+	brain_actions.life_controller = life_controller
+	chat.brain_client = brain_client
+	chat.brain_actions = brain_actions
+	chat.pimpolho = pimpolho
+	chat.state_machine = state_machine
+	chat.life_controller = life_controller
+	chat.setup()
 	print("Pimpolho — atalhos de debug (além do HUD na tela):")
 	print("  R = gravar/parar   P = repetir última gravação")
 	print("  1-5 = Idle/Listening/Thinking/Speaking/Sleeping")
 	print("  F3 = alternar HUD de debug (modo observação)")
+	print("  Enter = falar com o Pimpolho (precisa do Core rodando — ver pimpolho-core/)")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.pressed or event.echo:
@@ -66,6 +82,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_change_state(PimpolhoState.State.SLEEPING)
 		KEY_F3:
 			_toggle_observation_mode()
+		KEY_ENTER, KEY_KP_ENTER:
+			chat.focus_input()
 
 ## Fase 3 (21/10/2026) — "modo observação": F3 esconde o HUD de debug por
 ## completo, deixando só cenário/Pimpolho/objetos/interações na tela (pra

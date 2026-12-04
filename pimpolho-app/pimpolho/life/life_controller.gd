@@ -256,13 +256,13 @@ func _clamped(point: Vector2) -> Vector2:
 ## como o Sleeping bloqueando por fora), e uma decisão como "sleep" escolhida
 ## no meio da brincadeira mandava ele andar pra cama com o brinquedo ainda
 ## marcado como ocupado.
-func _go_play_with(toy: InteractiveObject) -> void:
+func _go_play_with(toy: InteractiveObject, commanded := false) -> void:
 	toy.occupy()
 	_traveling_to_object = true
 	_current_target = toy
 	print("🧸 Indo brincar com %s (curiosidade %.0f)..." % [toy.display_name, _needs.curiosity])
 	_pimpolho.move_to(_clamped(toy.interaction_position()), func():
-		if _state_machine.current_state != PimpolhoState.State.IDLE:
+		if not _can_finish_plan(commanded):
 			# Mudou de plano no meio do caminho (ex: usuário apareceu) — larga
 			# o brinquedo livre pra próxima vez, sem forçar a brincadeira.
 			_traveling_to_object = false
@@ -368,7 +368,7 @@ func _update_mood() -> void:
 ## Ciclo completo: energia cai -> cérebro decide sleep -> acha cama -> anda
 ## até ela -> Sleeping -> energia recupera (ver pimpolho_needs.gd:update) ->
 ## acorda -> libera a cama -> volta pra autonomia.
-func _go_to_sleep() -> void:
+func _go_to_sleep(commanded := false) -> void:
 	var bed := InteractiveObject.find_for(get_tree(), PimpolhoNeeds.Kind.ENERGY)
 	if bed == null:
 		print("😴 Foi dormir sozinho (sem cama por perto; energia %.0f)." % _needs.energy)
@@ -382,7 +382,7 @@ func _go_to_sleep() -> void:
 	print("🛏️ Indo pra %s (energia %.0f)..." % [bed.display_name, _needs.energy])
 	_pimpolho.move_to(_clamped(bed.interaction_position()), func():
 		_traveling_to_object = false
-		if _state_machine.current_state == PimpolhoState.State.IDLE:
+		if _can_finish_plan(commanded):
 			print("😴 Deitou na %s e foi dormir." % bed.display_name)
 			_state_machine.change_state(PimpolhoState.State.SLEEPING)
 		else:
@@ -468,3 +468,103 @@ func get_debug_target_info() -> String:
 	var pos := _current_target.interaction_position()
 	var status := "ocupado" if _current_target.is_occupied else "livre"
 	return "%s (%s) @ (%d, %d)" % [_current_target.display_name, status, pos.x, pos.y]
+
+## Ao chegar no objeto, decide se ainda segue o plano. Na autonomia, só se
+## ele continua livre (IDLE). Quando o pedido veio do cérebro (Core/Claude),
+## ele também segue se estiver no meio da conversa (THINKING/SPEAKING) — foi
+## justamente a conversa que mandou ele ir; só desiste se alguém começou a
+## falar com ele de novo (LISTENING) ou ele já estiver dormindo.
+func _can_finish_plan(commanded: bool) -> bool:
+	var state := _state_machine.current_state
+	if state == PimpolhoState.State.IDLE:
+		return true
+	return commanded and (state == PimpolhoState.State.THINKING or state == PimpolhoState.State.SPEAKING)
+
+# ---------------------------------------------------------------------------
+# API pro cérebro (Cérebro v0 — ver core/brain/brain_actions.gd). O Core manda
+# "ações" e quem traduz pra comportamento é este executor, do mesmo jeito que
+# já fazia com as decisões da autonomia. Devolvem false quando não deu pra
+# fazer (ex: brinquedo ocupado), pra quem chamou poder avisar.
+# ---------------------------------------------------------------------------
+
+## O usuário falou com ele (mensagem de texto/voz): conta como interação social.
+func notify_user_interaction() -> void:
+	_needs.on_user_interaction()
+
+func command_action(action: String) -> bool:
+	match action:
+		"dormir":
+			if _state_machine.current_state == PimpolhoState.State.SLEEPING or _traveling_to_object:
+				return false
+			_last_action_id = "sleep (cérebro)"
+			_go_to_sleep(true)
+			return true
+		"acordar":
+			if _state_machine.current_state != PimpolhoState.State.SLEEPING:
+				return false
+			_last_action_id = "wake (cérebro)"
+			_state_machine.change_state(PimpolhoState.State.IDLE)
+			return true
+		"brincar":
+			if _traveling_to_object:
+				return false
+			var toy := InteractiveObject.find_for(get_tree(), PimpolhoNeeds.Kind.CURIOSITY)
+			if toy == null:
+				return false
+			_last_action_id = "play (cérebro)"
+			_go_play_with(toy, true)
+			return true
+		"bocejar":
+			_pimpolho.yawn()
+			return true
+		"olhar_em_volta":
+			_look_around()
+			return true
+		"gesto":
+			_gesture()
+			return true
+	return false
+
+## Anda até um lugar nomeado. Objetos são procurados no ambiente pelo nome de
+## exibição (Cama, Brinquedo) — não ocupa o objeto, é só "ir até lá".
+func command_go_to(place: String) -> bool:
+	if _traveling_to_object or _state_machine.current_state == PimpolhoState.State.SLEEPING:
+		return false
+	var target := Vector2.ZERO
+	var center := walkable_area.position + walkable_area.size / 2.0
+	match place:
+		"centro":
+			target = center
+		"esquerda":
+			target = Vector2(walkable_area.position.x + 60.0, center.y)
+		"direita":
+			target = Vector2(walkable_area.end.x - 60.0, center.y)
+		_:
+			var obj := _find_object_named(place)
+			if obj == null:
+				return false
+			target = obj.interaction_position() + Vector2(0, -10)
+	_last_action_id = "go_to %s (cérebro)" % place
+	_traveling_to_object = true
+	_pimpolho.move_to(_clamped(target), func(): _traveling_to_object = false)
+	return true
+
+func _find_object_named(place: String) -> InteractiveObject:
+	for node in get_tree().get_nodes_in_group(InteractiveObject.GROUP):
+		var obj := node as InteractiveObject
+		if obj != null and obj.display_name.to_lower() == place.to_lower():
+			return obj
+	return null
+
+## Retrato do Pimpolho pro Core (vai junto de cada mensagem do usuário).
+func get_status() -> Dictionary:
+	return {
+		"state": PimpolhoState.State.keys()[_state_machine.current_state].to_lower(),
+		"emotion": PimpolhoEmotion.DISPLAY_NAMES[_pimpolho.current_emotion].to_lower(),
+		"mood": PimpolhoEmotion.DISPLAY_NAMES[_needs.mood()].to_lower(),
+		"energy": snappedf(_needs.energy, 1.0),
+		"curiosity": snappedf(_needs.curiosity, 1.0),
+		"social": snappedf(_needs.social, 1.0),
+		"action": _last_action_id,
+		"target": _current_target.display_name if _current_target != null else "",
+	}

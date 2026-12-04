@@ -91,6 +91,9 @@ func _ready() -> void:
 	print("\n=== 9. get_debug_target_info (HUD) ===")
 	_test_debug_target_info()
 
+	print("\n=== 10. Cérebro v0: ações do Core aplicadas no Pimpolho ===")
+	await _test_brain_actions()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -439,3 +442,89 @@ func _test_debug_target_info() -> void:
 	_check("com objeto em uso: menciona 'ocupado'", info.find("ocupado") != -1)
 	bed.release()
 	life_controller._current_target = null
+
+# ---------------------------------------------------------------------------
+# 10. Cérebro v0 — simula o Core mandando mensagens (sem rede: chama o mesmo
+#     ponto de entrada que o WebSocket usa, BrainClient._handle)
+# ---------------------------------------------------------------------------
+func _core(message: Dictionary) -> void:
+	room.brain_client._handle(JSON.stringify(message))
+
+func _test_brain_actions() -> void:
+	var client: PimpolhoBrainClient = room.brain_client
+	var actions: PimpolhoBrainActions = room.brain_actions
+	var chat = room.chat
+	# Desliga a autonomia aqui (roleta só com "idle"): uma ida espontânea ao
+	# brinquedo/cama no meio do teste roubaria os comandos do cérebro.
+	await _wait_until(func(): return not life_controller._traveling_to_object, 30.0)
+	var quiet := PimpolhoDecisionSystem.new()
+	quiet.add("idle", 1.0, 0.0, Callable())
+	life_controller._brain = quiet
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	bed.release()
+	toy.release()
+
+	var status: Dictionary = life_controller.get_status()
+	_check("get_status: tem estado, humor e necessidades",
+		status.has("state") and status.has("mood") and status.has("energy") and status.has("social"))
+	_check("get_status: estado em minúsculas ('idle')", status["state"] == "idle")
+
+	_core({"type": "welcome", "brain": "offline", "version": "teste"})
+	_check("welcome guarda o nome do cérebro", client.brain_name == "offline")
+
+	actions.begin_turn("u1")
+	_check("mensagem enviada -> THINKING", state_machine.current_state == PimpolhoState.State.THINKING)
+
+	_core({"type": "action", "reply_to": "u1", "name": "mostrar_emocao", "args": {"emocao": "orgulhoso", "segundos": 30}})
+	_check("mostrar_emocao aplica a expressão", pimpolho.current_emotion == PimpolhoEmotion.Emotion.PROUD)
+	_check("emoção inválida é recusada", not actions.apply("mostrar_emocao", {"emocao": "pirado"}))
+	_check("ação desconhecida é recusada", not actions.apply("voar_pela_janela", {}))
+
+	_core({"type": "action", "reply_to": "u1", "name": "falar", "args": {"texto": "Oi! Que bom te ver."}})
+	_check("falar -> SPEAKING", state_machine.current_state == PimpolhoState.State.SPEAKING)
+	_check("falar mostra o balão com o texto", chat.is_bubble_visible() and chat.bubble_text() == "Oi! Que bom te ver.")
+
+	_core({"type": "done", "reply_to": "u1"})
+	_check("done no meio da fala não corta a fala", state_machine.current_state == PimpolhoState.State.SPEAKING)
+	var back := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.IDLE, 10.0)
+	_check("depois da fala volta pra IDLE", back)
+
+	actions.begin_turn("u2")
+	_core({"type": "done", "reply_to": "u2"})
+	_check("done sem fala: THINKING -> IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+
+	_core({"type": "action", "name": "mostrar_painel", "args": {"titulo": "Lista", "texto": "1. pão\n2. leite"}})
+	_check("mostrar_painel abre o painel", chat.is_panel_visible())
+
+	var confirmations := []
+	client.confirm_requested.connect(func(id, _t, _s): confirmations.append(id))
+	_core({"type": "confirm_request", "request_id": "c1", "title": "Registrar pedido de projeto?", "summary": "titulo: x"})
+	_check("confirm_request mostra a confirmação", chat.is_confirm_visible() and confirmations == ["c1"])
+	chat._answer_confirm(false)
+	_check("responder fecha a confirmação", not chat.is_confirm_visible())
+
+	_core({"type": "action", "name": "ir_ate", "args": {"lugar": "brinquedo"}})
+	_check("ir_ate trava a autonomia durante a viagem", life_controller._traveling_to_object)
+	var arrived := await _wait_until(func(): return not life_controller._traveling_to_object, 30.0)
+	_check("ir_ate brinquedo: chegou", arrived and pimpolho.position.distance_to(toy.interaction_position()) < 40.0)
+	_check("ir_ate não ocupa o brinquedo", not toy.is_occupied)
+	_check("ir_ate lugar inexistente é recusado", not life_controller.command_go_to("lua"))
+
+	# Dormir mandado pelo cérebro funciona mesmo com ele "falando" (a conversa
+	# é que mandou), e acordar devolve a cama.
+	actions.begin_turn("u3")
+	_core({"type": "action", "reply_to": "u3", "name": "fazer_acao", "args": {"acao": "dormir"}})
+	var slept := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 30.0)
+	_check("fazer_acao dormir: foi pra cama e dormiu", slept and bed.is_occupied)
+	_core({"type": "done", "reply_to": "u3"})
+	_check("dormindo, o done não acorda ele", state_machine.current_state == PimpolhoState.State.SLEEPING)
+
+	actions.begin_turn("u4")
+	_check("mensagem com ele dormindo não acorda sozinha", state_machine.current_state == PimpolhoState.State.SLEEPING)
+	_core({"type": "action", "reply_to": "u4", "name": "fazer_acao", "args": {"acao": "acordar"}})
+	_check("fazer_acao acordar -> IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+	_check("acordar pelo cérebro libera a cama", not bed.is_occupied)
+	_core({"type": "done", "reply_to": "u4"})
+
+	_check("acordar já acordado é recusado", not life_controller.command_action("acordar"))
+	_check("ação de corpo inexistente é recusada", not life_controller.command_action("voar"))

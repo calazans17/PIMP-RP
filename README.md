@@ -1,13 +1,21 @@
-# Pimpolho — app Godot (Life System v0.5)
+# Pimpolho — Life System v0.5 + Cérebro v0
 
-Implementação do Pimpolho seguindo o dossiê v3 (`docs/Pimpolho_1_0_Dossie_Completo_v3.pdf`),
-com escopo cortado pro que faz sentido agora: **sem VPS, sem Core, sem skills**.
-Só o app Godot, provando que o Pimpolho parece vivo: flutua, pisca, anda,
-sente cansaço, curiosidade e carência, escolhe sozinho o que fazer, usa a cama
-e o brinquedo do quarto, e grava/toca sua voz.
+Implementação do Pimpolho seguindo o dossiê v3 (`docs/Pimpolho_1_0_Dossie_Completo_v3.pdf`).
 
-Está tudo dentro de `pimpolho-app/`. `docs/` guarda o dossiê, e `tools/` o
-script que gera as expressões.
+- **`pimpolho-app/`** — o app Godot (o rosto). Ele parece vivo sozinho: flutua,
+  pisca, anda, sente cansaço, curiosidade e carência, escolhe o que fazer, usa
+  a cama e o brinquedo, e grava/toca sua voz.
+- **`pimpolho-core/`** — o Core em C# (o cérebro). Recebe o que você disse + o
+  status do Pimpolho e pergunta ao **Claude** o que ele deve fazer: falar,
+  mudar de emoção, ir até a cama, dormir, mostrar um painel, registrar um
+  pedido de projeto. Ver [`pimpolho-core/README.md`](pimpolho-core/README.md).
+- `docs/` guarda o dossiê e o [protocolo Godot ↔ Core](docs/protocolo.md);
+  `tools/`, o script que gera as expressões.
+
+O Pimpolho **não é uma IA independente**: o Claude é o cérebro dele, e tudo
+que o Claude decide passa por um portão no Core (níveis VERDE/AMARELO/VERMELHO
+do dossiê) antes de virar ação. Sem Core rodando, ele continua vivo só com o
+Life System local.
 
 ## Onde estamos no roadmap
 
@@ -16,7 +24,8 @@ script que gera as expressões.
 | 0.1 Nascimento | Quase pronto — falta o APK rodando no celular |
 | 0.2 Interage | Começou — necessidades, humor, cama e brinquedo |
 | 0.3 Escuta | Protótipo — grava e repete a voz, sem STT |
-| 0.4 em diante | Fora de escopo de propósito (Core, IA, memória, skills, Agent) |
+| 0.4 Pensa | **Cérebro v0** — Core C# + Claude por tool use, conversa por texto, confirmação de ações AMARELAS, teto de gasto |
+| 0.5 em diante | Próximo: agente de código no PC (pedidos de projeto viram PR), voz (STT/TTS), memória |
 
 ## Primeira vez abrindo — passo a passo
 
@@ -38,14 +47,18 @@ ignorados — é o editor processando cenas escritas à mão.
 | `R` | Grava / para de gravar do microfone |
 | `P` | Repete a última gravação pela "boca" do Pimpolho |
 | `F3` | Modo observação: esconde o HUD ("criatura, não dashboard") |
+| `Enter` | Abre a caixa de conversa (precisa do Core rodando) |
+
+Na caixa de conversa: `/core ws://IP:5080/ws [token]` troca o endereço do
+Core (ex: celular apontando pro PC) e `/reset` faz ele esquecer a conversa.
 
 O **HUD de debug** tem os mesmos botões de estado e gravação, um seletor de
 expressão, e mostra ao vivo `STATE`, `ACTION` (última decisão do cérebro),
 `TARGET` (objeto em uso), as três necessidades e o humor. Os botões `+/-10`
 mexem nas necessidades pra testar sem esperar o tempo passar.
 
-Hoje a única "interação do usuário" é entrar em **Listening** (tecla `2`): é
-isso que recupera o social. Sem isso, ele fica Triste em ~4,5 min.
+Conversar com ele (ou entrar em **Listening**, tecla `2`) recupera o social.
+Sem ninguém por perto, ele fica Triste em ~4,5 min.
 
 O Godot pede permissão de microfone na primeira vez que você aperta `R`. Se
 não gravar, confira Configurações > Privacidade > Microfone no Windows.
@@ -84,19 +97,37 @@ dentro de `Room/InteractiveObjects`, escolher a `need` e posicionar um filho
 `Marker2D` chamado `InteractionPoint`. Nada no executor nem no cérebro precisa
 mudar.
 
+## Conversando com ele (Cérebro v0)
+
+1. Rode o Core: `cd pimpolho-core && dotnet run --project src/Pimpolho.Core`
+   (sem credencial da API ele sobe no modo offline; ver o README do Core).
+2. F5 no Godot. O canto da caixa de conversa mostra `● claude`, `● offline`
+   ou `○ sem Core`.
+3. Enter, escreva, Enter. Ele fica em Listening enquanto você digita, Thinking
+   enquanto o Claude decide, e Speaking enquanto o balão está na tela.
+
+"Pimpolho, desenvolve um projeto de X" abre um pedido de confirmação na tela;
+confirmando, o pedido vai pra `pimpolho-core/data/projetos/`. O agente que
+pega esses pedidos e devolve um pull request é a próxima sprint.
+
+No Godot, o cérebro mora em `core/brain/` (`brain_client.gd` = conexão,
+`brain_actions.gd` = ações → Pimpolho) e a conversa em `ui/chat.gd`.
+
 ## Testes
 
 `pimpolho-app/tests/test_main.tscn` roda o código real do projeto, headless,
 com o tempo acelerado 60x: necessidades, cérebro, objetos, ciclo de sono,
-acordar na mão, ciclo de brincar, fallbacks, área andável e HUD.
+acordar na mão, ciclo de brincar, fallbacks, área andável, HUD e as ações
+vindas do Core (simulado, sem rede).
 
 ```
 godot --headless --path pimpolho-app --import
 godot --headless --path pimpolho-app res://tests/test_main.tscn
 ```
 
-Sai com código 0 se tudo passou. O GitHub Actions
-(`.github/workflows/tests.yml`) roda isso a cada push.
+Sai com código 0 se tudo passou. O Core tem a própria suíte
+(`cd pimpolho-core && dotnet test`). O GitHub Actions
+(`.github/workflows/tests.yml`) roda as duas a cada push.
 
 ## Sobre a arte
 
@@ -119,13 +150,15 @@ substituir os filhos visuais — a lógica não depende do desenho.
 
 ```
 .
-├── docs/                        # dossiê v3
+├── docs/                        # dossiê v3 + protocolo.md
 ├── tools/gen_expressions.py     # gera os PNGs de expressão (Python + Pillow)
-├── .github/workflows/tests.yml  # CI: testes headless
+├── .github/workflows/tests.yml  # CI: testes do Godot (headless) e do Core
+├── pimpolho-core/               # o cérebro: ASP.NET + Claude (ver README próprio)
 └── pimpolho-app/                # projeto Godot (abra este no editor)
     ├── project.godot
     ├── default_bus_layout.tres  # bus "Record" com AudioEffectRecord
     ├── core/state/              # PimpolhoState, PimpolhoEmotion, emoção padrão por estado
+    ├── core/brain/              # conexão com o Core e tradução das ações
     ├── pimpolho/
     │   ├── pimpolho.tscn / .gd  # o personagem (visual + gestos)
     │   ├── state_machine.gd
@@ -135,6 +168,7 @@ substituir os filhos visuais — a lógica não depende do desenho.
     │   ├── room.tscn / .gd      # cena principal: Background / InteractiveObjects / Pimpolho / Foreground / UI
     │   └── interactive_object.gd
     ├── ui/hud.tscn / .gd        # HUD de debug (F3 esconde)
+    ├── ui/chat.gd               # caixa de conversa, balão, painel, confirmação
     ├── audio/voice_recorder.gd
     ├── tests/                   # suíte headless
     └── experiences/             # (vazio, reservado)
@@ -142,10 +176,14 @@ substituir os filhos visuais — a lógica não depende do desenho.
 
 ## Próximos passos
 
-O plano detalhado (tasks APP-010 a APP-023) está no doc "Pimpolho — Próximos
-passos". Resumo: gerar o primeiro APK Android (fecha a Sprint 0), telemetria
-de FPS/RAM no HUD, e depois a 0.2 "Interage" — tocar no Pimpolho, acordar por
-energia, janela como terceiro objeto.
+O plano está no doc "Pimpolho — Próximos passos". Resumo:
+
+1. **APK Android** (fecha a Sprint 0) — agora com o celular conversando com o Core no PC.
+2. **Agente de código no PC** — lê `data/projetos/`, roda o Claude Code num
+   branch e abre um pull request que você aprova.
+3. **Voz** — o que você fala vira texto (STT) e a fala dele vira áudio (TTS),
+   usando o mesmo protocolo.
+4. **Memória** — o que ele aprende sobre você, em arquivos que você consegue ler e editar.
 
 ## Sobre o Godot
 
