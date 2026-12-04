@@ -144,8 +144,16 @@ public static class SubscriptionToken
         return Describe(clean) + (clean != raw ? " (limpei espaços/quebras de linha)" : "");
     }
 
-    public static string Clean(string raw) =>
-        new(raw.Where(c => !char.IsWhiteSpace(c) && c != '"' && c != '\'' && !char.IsControl(c)).ToArray());
+    /// <summary>
+    /// O token só tem letras, números, '-' e '_' (sk-ant-oat01-...). Fica só com isso, a partir do
+    /// "sk-ant-": some espaço, quebra de linha, aspas e borda de caixa (│) que vieram junto na cópia.
+    /// </summary>
+    public static string Clean(string raw)
+    {
+        var kept = new string(raw.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray());
+        var start = kept.IndexOf("sk-ant-", StringComparison.Ordinal);
+        return start > 0 ? kept[start..] : kept;
+    }
 
     public static string Describe(string token) =>
         token.Length < 20

@@ -126,6 +126,7 @@ public class SubscriptionTokenTests
     {
         Assert.Equal("sk-ant-oat01-abcDEF123", SubscriptionToken.Clean(" sk-ant-oat01-abc\r\nDEF 123\n"));
         Assert.Equal("sk-ant-oat01-abc", SubscriptionToken.Clean("\"sk-ant-oat01-abc\""));
+        Assert.Equal("sk-ant-oat01-ab_c-d", SubscriptionToken.Clean("│ Token: sk-ant-oat01-ab_c │\n│ -d │"));
     }
 
     [Fact]
