@@ -18,6 +18,7 @@ config/name="Pimpolho"
 config/description="Pimpolho — protótipo visual e de voz (Sprint 0 / Fase 1)"
 run/main_scene="res://world/room.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://pimpolho/sprites/expressions/pimpolho_normal.png"
 
 [audio]
 
