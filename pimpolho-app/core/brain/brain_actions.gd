@@ -73,12 +73,12 @@ func apply(name: String, args: Dictionary) -> bool:
 	push_warning("Ação desconhecida do Core: %s" % name)
 	return false
 
-## Fala: balão + estado SPEAKING por um tempo proporcional ao texto, depois
+## Fala: balão (+ voz, via sinal `speech` -> PimpolhoVoice) + estado SPEAKING por um tempo proporcional ao texto, depois
 ## IDLE — a não ser que outra fala (ou outra troca de estado) aconteça antes.
 func _say(text: String) -> void:
 	if text.strip_edges() == "":
 		return
-	var seconds := clampf(text.length() * 0.06, 2.0, 8.0)
+	var seconds := clampf(text.length() * 0.065, 2.0, 15.0)
 	speech.emit(text, seconds)
 	if state_machine.current_state == PimpolhoState.State.SLEEPING:
 		return  # fala dormindo (sonhando) sem mudar de estado

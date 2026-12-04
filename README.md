@@ -26,7 +26,8 @@ Life System local.
 | 0.3 Escuta | Protótipo — grava e repete a voz, sem STT |
 | 0.4 Pensa | **Cérebro v0** — Core C# + Claude por tool use, conversa por texto, confirmação de ações AMARELAS, teto de gasto |
 | 0.5 Faz | **Agente de código** — pedidos de projeto viram pull request (Claude Code numa cópia isolada) |
-| 0.6 em diante | Próximo: voz (STT/TTS), memória |
+| 0.6 Fala | **Voz** — Whisper local no Core (você → texto) e TTS nativo do aparelho (ele → voz) |
+| 0.7 em diante | Próximo: memória |
 
 ## Primeira vez abrindo — passo a passo
 
@@ -49,9 +50,11 @@ ignorados — é o editor processando cenas escritas à mão.
 | `P` | Repete a última gravação pela "boca" do Pimpolho |
 | `F3` | Modo observação: esconde o HUD ("criatura, não dashboard") |
 | `Enter` | Abre a caixa de conversa (precisa do Core rodando) |
+| `Espaço` (segurar) | Fala com ele: solta pra mandar. No celular: botão 🎙 |
 
 Na caixa de conversa: `/core ws://IP:5080/ws [token]` troca o endereço do
-Core (ex: celular apontando pro PC) e `/reset` faz ele esquecer a conversa.
+Core (ex: celular apontando pro PC), `/voz off` deixa ele só no balão e
+`/reset` faz ele esquecer a conversa.
 
 O **HUD de debug** tem os mesmos botões de estado e gravação, um seletor de
 expressão, e mostra ao vivo `STATE`, `ACTION` (última decisão do cérebro),
@@ -104,8 +107,10 @@ mudar.
    (sem credencial da API ele sobe no modo offline; ver o README do Core).
 2. F5 no Godot. O canto da caixa de conversa mostra `● claude`, `● offline`
    ou `○ sem Core`.
-3. Enter, escreva, Enter. Ele fica em Listening enquanto você digita, Thinking
-   enquanto o Claude decide, e Speaking enquanto o balão está na tela.
+3. Enter, escreva, Enter — ou segure **Espaço** e fale. Ele fica em Listening
+   enquanto você digita/fala, Thinking enquanto o Claude decide, e Speaking
+   enquanto fala (balão + voz). Com voz, aparece "Você: ..." com o que ele
+   entendeu.
 
 "Pimpolho, desenvolve um projeto de X" abre um pedido de confirmação na tela;
 confirmando, o pedido vai pra fila do **agente de código**: no seu PC, ele
@@ -183,9 +188,7 @@ O plano está no doc "Pimpolho — Próximos passos". Resumo:
 
 1. **APK no celular** — o GitHub Actions já gera (aba Actions > APK Android >
    artefato `pimpolho-apk`); falta instalar e conversar com o Core no PC.
-2. **Voz** — o que você fala vira texto (STT) e a fala dele vira áudio (TTS),
-   usando o mesmo protocolo.
-3. **Memória** — o que ele aprende sobre você, em arquivos que você consegue ler e editar.
+2. **Memória** — o que ele aprende sobre você, em arquivos que você consegue ler e editar.
 
 ## Sobre o Godot
 

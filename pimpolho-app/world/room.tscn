@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://world/room.gd" id="1"]
 [ext_resource type="PackedScene" path="res://pimpolho/pimpolho.tscn" id="2"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://core/brain/brain_client.gd" id="6"]
 [ext_resource type="Script" path="res://core/brain/brain_actions.gd" id="7"]
 [ext_resource type="Script" path="res://ui/chat.gd" id="8"]
+[ext_resource type="Script" path="res://core/brain/pimpolho_voice.gd" id="9"]
 
 [node name="Room" type="Node2D"]
 script = ExtResource("1")
@@ -94,3 +95,7 @@ script = ExtResource("6")
 [node name="BrainActions" type="Node" parent="Brain"]
 unique_name_in_owner = true
 script = ExtResource("7")
+
+[node name="Voice" type="Node" parent="Brain"]
+unique_name_in_owner = true
+script = ExtResource("9")

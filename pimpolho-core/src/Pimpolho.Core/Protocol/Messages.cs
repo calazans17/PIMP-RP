@@ -42,6 +42,11 @@ public sealed record InboundMessage
     public PimpolhoStatus? Status { get; init; }
     public string? RequestId { get; init; }
     public bool? Approved { get; init; }
+
+    /// <summary>audio_message: PCM 16 bits little-endian em base64.</summary>
+    public string? Audio { get; init; }
+    public int? SampleRate { get; init; }
+    public int? Channels { get; init; }
 }
 
 /// <summary>Mensagens Core -> Godot.</summary>
@@ -57,9 +62,14 @@ public sealed record OutboundMessage
     public string? Message { get; init; }
     public string? Brain { get; init; }
     public string? Version { get; init; }
+    public string? Stt { get; init; }
+    public string? Text { get; init; }
 
-    public static OutboundMessage Welcome(string brain) =>
-        new() { Type = "welcome", Brain = brain, Version = CoreInfo.Version };
+    public static OutboundMessage Welcome(string brain, string stt) =>
+        new() { Type = "welcome", Brain = brain, Version = CoreInfo.Version, Stt = stt };
+
+    public static OutboundMessage Transcript(string? replyTo, string text) =>
+        new() { Type = "transcript", ReplyTo = replyTo, Text = text };
 
     public static OutboundMessage Action(string? replyTo, string name, JsonObject args) =>
         new() { Type = "action", ReplyTo = replyTo, Name = name, Args = args };
@@ -75,5 +85,5 @@ public sealed record OutboundMessage
 
 public static class CoreInfo
 {
-    public const string Version = "0.6.0-cerebro-v0";
+    public const string Version = "0.7.0-voz";
 }

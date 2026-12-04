@@ -5,6 +5,7 @@ using Pimpolho.Core.Brain;
 using Pimpolho.Core.Protocol;
 using Pimpolho.Core.Safety;
 using Pimpolho.Core.Sessions;
+using Pimpolho.Core.Speech;
 using Pimpolho.Core.Tasks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,6 +21,14 @@ builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<ICommandRunner, ProcessRunner>();
 builder.Services.AddSingleton<ProjectAgent>();
 builder.Services.AddSingleton<SessionHub>();
+
+var speechOptions = builder.Configuration.GetSection("Speech").Get<SpeechOptions>() ?? new SpeechOptions();
+builder.Services.AddSingleton(speechOptions);
+builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
+    speechOptions,
+    string.IsNullOrWhiteSpace(speechOptions.ModelDir) ? Path.Combine(options.DataDir, "modelos") : speechOptions.ModelDir,
+    sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
+builder.Services.AddHostedService<SpeechWarmup>();
 builder.Services.AddHostedService<AgentWorker>();
 builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(
     sp.GetRequiredService<ProjectQueue>(), agentOptions.Repos.Keys.ToList()));
@@ -30,18 +39,20 @@ builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, opt
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 
-app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub) => Results.Ok(new
+app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt) => Results.Ok(new
 {
     ok = true,
     version = CoreInfo.Version,
     brain = brain.Name,
+    stt = stt.Status,
     agent = agent.Enabled,
     sessions = hub.Count,
     spent_today_usd = spend.SpentToday,
     daily_budget_usd = spend.DailyBudget,
 }));
 
-app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub, ILoggerFactory loggers) =>
+app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub, ISpeechToText stt,
+    SpeechOptions speech, ILoggerFactory loggers) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -49,7 +60,7 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
         return;
     }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>());
+    var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech);
     var id = hub.Add(session);
     try
     {

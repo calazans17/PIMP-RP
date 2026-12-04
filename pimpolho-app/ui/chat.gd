@@ -1,11 +1,15 @@
 extends CanvasLayer
-## Conversa com o Pimpolho (Cérebro v0): caixa de texto embaixo, balão de fala
-## em cima dele, painel pra textos longos e pedido de confirmação (ações
-## AMARELAS, ex: registrar um projeto). Voz entra numa sprint seguinte; o
-## protocolo com o Core já é o mesmo.
+## Conversa com o Pimpolho: caixa de texto embaixo, botão de falar (ou
+## segurar Espaço), balão de fala em cima dele, painel pra textos longos e
+## pedido de confirmação (ações AMARELAS, ex: registrar um projeto).
+##
+## Voz: grava o microfone, manda pro Core (Whisper local transcreve), mostra
+## "Você: ..." com o que ele entendeu e segue como mensagem de texto. A fala
+## dele sai pelo TTS do aparelho (core/brain/pimpolho_voice.gd).
 ##
 ## Comandos digitados (não vão pro cérebro):
 ##   /core ws://IP:5080/ws [token]   troca o endereço do Core (ex: celular -> PC)
+##   /voz on | off                   liga/desliga a voz dele (o balão continua)
 ##   /reset                          começa a conversa do zero
 
 signal listening_changed(active: bool)
@@ -15,6 +19,10 @@ var brain_actions: PimpolhoBrainActions
 var pimpolho: Node2D
 var state_machine: PimpolhoStateMachine
 var life_controller: PimpolhoLifeController
+var voice_recorder: Node
+var voice: PimpolhoVoice
+
+const MAX_TALK_SECONDS := 30.0
 
 var _input: LineEdit
 var _send_button: Button
@@ -29,6 +37,11 @@ var _confirm_title: Label
 var _confirm_summary: Label
 var _confirm_id := ""
 var _bubble_id := 0
+var _mic_button: Button
+var _heard_label: Label
+var _heard_id := 0
+var _talking := false
+var _talk_id := 0
 
 func _ready() -> void:
 	layer = 5
@@ -41,8 +54,13 @@ func setup() -> void:
 	brain_client.confirm_requested.connect(_on_confirm_requested)
 	brain_client.turn_finished.connect(brain_actions.end_turn)
 	brain_client.core_error.connect(func(message): show_speech("(%s)" % message, 3.0))
+	brain_client.transcript_received.connect(func(_id, text): show_heard(text))
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
+	if voice != null:
+		brain_actions.speech.connect(func(text, _s): voice.speak(text))
+	if voice_recorder != null:
+		voice_recorder.recording_finished.connect(_on_recording_finished)
 	_on_connection_changed(brain_client.is_connected_to_core(), brain_client.brain_name)
 
 func focus_input() -> void:
@@ -54,6 +72,93 @@ func _process(_delta: float) -> void:
 		_bubble.position = Vector2(
 			clampf(head.x - _bubble.size.x / 2.0, 8.0, 1280.0 - _bubble.size.x - 8.0),
 			maxf(head.y - 150.0 - _bubble.size.y, 8.0))
+
+# --- voz ---------------------------------------------------------------------
+
+## Segurar Espaço = falar (fora da caixa de texto). No celular: botão 🎙.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
+		if event.pressed and not _talking:
+			start_talking()
+		elif not event.pressed and _talking:
+			stop_talking()
+		get_viewport().set_input_as_handled()
+
+func start_talking() -> void:
+	if _talking or voice_recorder == null:
+		return
+	if not brain_client.is_connected_to_core():
+		show_speech("Tô sem meu cérebro agora (Core desligado).", 3.0)
+		return
+	if voice != null:
+		voice.stop()
+	_talking = true
+	_talk_id += 1
+	_mic_button.text = "⏹ Enviar"
+	if state_machine.current_state == PimpolhoState.State.IDLE:
+		state_machine.change_state(PimpolhoState.State.LISTENING)
+	voice_recorder.start_recording()
+	var my_id := _talk_id
+	get_tree().create_timer(MAX_TALK_SECONDS).timeout.connect(func():
+		if _talking and my_id == _talk_id:
+			stop_talking()
+	)
+
+func _on_mic_pressed() -> void:
+	if _talking:
+		stop_talking()
+	else:
+		start_talking()
+
+func stop_talking() -> void:
+	if not _talking:
+		return
+	_mic_button.text = "🎙 Falar"
+	voice_recorder.stop_recording()  # -> recording_finished -> _on_recording_finished (na hora)
+	if _talking:
+		# Nada chegou: microfone sem permissão ou bus de gravação quebrado.
+		_talking = false
+		_back_to_idle_if_listening()
+		show_speech("Não consegui ouvir: confere a permissão do microfone.", 3.5)
+
+func _on_recording_finished(stream: AudioStreamWAV) -> void:
+	if not _talking:
+		return  # gravação de debug (tecla R), não é conversa
+	_talking = false
+	send_recording(stream)
+
+## Separado de _on_recording_finished pra suíte de testes mandar um áudio sintético.
+func send_recording(stream: AudioStreamWAV) -> String:
+	if PimpolhoVoicePacker.duration_seconds(stream) < 0.3:
+		_back_to_idle_if_listening()
+		return ""
+	var pcm := PimpolhoVoicePacker.to_pcm16_mono_16k(stream)
+	var id := brain_client.send_audio_message(pcm, PimpolhoVoicePacker.TARGET_RATE, life_controller.get_status())
+	if id == "":
+		_back_to_idle_if_listening()
+		show_speech("Não consegui mandar sua voz.", 3.0)
+		return ""
+	brain_actions.begin_turn(id)
+	show_heard("…")
+	return id
+
+func _back_to_idle_if_listening() -> void:
+	if state_machine.current_state == PimpolhoState.State.LISTENING:
+		state_machine.change_state(PimpolhoState.State.IDLE)
+
+## "Você: ..." — o que o Core entendeu da sua fala.
+func show_heard(text: String) -> void:
+	_heard_label.text = "Você: %s" % (text if text != "" else "(não entendi)")
+	_heard_label.visible = true
+	_heard_id += 1
+	var my_id := _heard_id
+	get_tree().create_timer(5.0).timeout.connect(func():
+		if my_id == _heard_id:
+			_heard_label.visible = false
+	)
+
+func heard_text() -> String:
+	return _heard_label.text if _heard_label.visible else ""
 
 # --- mensagens ---------------------------------------------------------------
 
@@ -84,8 +189,13 @@ func _run_command(text: String) -> void:
 		"/reset":
 			brain_client.reset_conversation()
 			show_speech("Esqueci a conversa. Do zero!", 2.5)
+		"/voz":
+			if voice == null:
+				return
+			voice.set_enabled(parts.size() < 2 or parts[1] != "off")
+			show_speech("Voz %s." % ("ligada" if voice.enabled else "desligada (só balão)"), 2.5)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reset")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/reset")
 
 func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):
@@ -93,7 +203,9 @@ func _on_action(name: String, args: Dictionary) -> void:
 
 func _on_connection_changed(connected: bool, brain_name: String) -> void:
 	if connected:
+		var stt := brain_client.stt_status
 		_status_label.text = "● %s" % brain_name
+		_status_label.tooltip_text = "Voz: %s" % (stt if stt != "" else "?")
 		_status_label.modulate = Color(0.55, 0.95, 0.6)
 	else:
 		_status_label.text = "○ sem Core"
@@ -178,6 +290,19 @@ func _build_ui() -> void:
 	_send_button.text = "Enviar"
 	_send_button.pressed.connect(func(): _submit())
 	bar.add_child(_send_button)
+
+	_mic_button = Button.new()
+	_mic_button.text = "🎙 Falar"
+	_mic_button.tooltip_text = "Toque pra falar, toque de novo pra mandar (ou segure Espaço)"
+	_mic_button.focus_mode = Control.FOCUS_NONE
+	_mic_button.pressed.connect(_on_mic_pressed)
+	bar.add_child(_mic_button)
+
+	_heard_label = Label.new()
+	_heard_label.position = Vector2(360, 640)
+	_heard_label.modulate = Color(0.8, 0.85, 1.0)
+	_heard_label.visible = false
+	add_child(_heard_label)
 
 	_bubble = _make_panel(Color(1, 1, 1, 0.95))
 	_bubble.custom_minimum_size = Vector2(120, 0)

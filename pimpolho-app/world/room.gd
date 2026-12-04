@@ -30,6 +30,7 @@ extends Node2D
 @onready var chat: CanvasLayer = %Chat
 @onready var brain_client: PimpolhoBrainClient = %BrainClient
 @onready var brain_actions: PimpolhoBrainActions = %BrainActions
+@onready var voice: PimpolhoVoice = %Voice
 
 var _last_recording: AudioStreamWAV
 
@@ -55,12 +56,15 @@ func _ready() -> void:
 	chat.pimpolho = pimpolho
 	chat.state_machine = state_machine
 	chat.life_controller = life_controller
+	chat.voice_recorder = voice_recorder
+	chat.voice = voice
 	chat.setup()
 	print("Pimpolho — atalhos de debug (além do HUD na tela):")
 	print("  R = gravar/parar   P = repetir última gravação")
 	print("  1-5 = Idle/Listening/Thinking/Speaking/Sleeping")
 	print("  F3 = alternar HUD de debug (modo observação)")
-	print("  Enter = falar com o Pimpolho (precisa do Core rodando — ver pimpolho-core/)")
+	print("  Enter = escrever pro Pimpolho   Espaço (segurar) = falar com ele")
+	print("  (precisa do Core rodando — ver pimpolho-core/)")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.pressed or event.echo:

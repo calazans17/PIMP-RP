@@ -46,6 +46,23 @@ dotnet run --project src/Pimpolho.Core --urls http://0.0.0.0:5080
 E no chat do Pimpolho no celular: `/core ws://IP-DO-PC:5080/ws uma-senha-qualquer`
 (fica salvo). Libere a porta 5080 no firewall do Windows se pedir.
 
+## Voz
+
+- **Você → ele:** o Godot grava o microfone e manda o áudio; o Core transcreve
+  com o **Whisper rodando no seu PC** (whisper.cpp via Whisper.net). Grátis e
+  sua voz não sai da máquina. Na primeira vez que o Core sobe, ele baixa o
+  modelo (`base`, ~150 MB) pra `data/modelos/`; o `/health` mostra
+  `stt: baixando modelo` até ficar `pronto`.
+- **Ele → você:** a fala sai pelo TTS nativo do aparelho (Windows/Android),
+  direto no Godot — não passa pelo Core.
+
+Seção `Speech` do `appsettings.json`: `Enabled` (true), `Model` (`tiny`,
+`base`, `small`, `medium` — `small` entende melhor português, ~500 MB e mais
+lento), `Language` (`pt`), `MaxSeconds` (30), `ModelDir`.
+
+Se o download falhar (rede bloqueada), baixe o `ggml-base.bin` à mão e
+coloque em `data/modelos/`.
+
 ## Agente de código: "Pimpolho, desenvolve um projeto"
 
 Quando você confirma um pedido de projeto na tela, ele vai pra fila
@@ -115,6 +132,8 @@ Qualquer chave vira variável de ambiente com `PIMPOLHO__` na frente
 | `Tasks/ProjectQueue.cs` | Fila de pedidos de projeto (`data/projetos/`) |
 | `Agent/ProjectAgent.cs` | Faz um pedido: cópia isolada -> Claude Code -> commit -> push -> pull request |
 | `Agent/AgentWorker.cs` | Pega um pedido por vez e avisa o Pimpolho quando começa e termina |
+| `Speech/SpeechToText.cs` | Whisper local: baixa o modelo uma vez e transcreve |
+| `Speech/AudioConvert.cs` | PCM 16 bits do Godot -> mono 16 kHz pro Whisper |
 | `Sessions/SessionHub.cs` | Conexões abertas, pra o Core falar sem ser resposta (avisos do agente) |
 | `Sessions/BrainSession.cs` | Uma conexão WebSocket: mensagens, confirmações, envio de ações |
 

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Pimpolho.Core.Brain;
 using Pimpolho.Core.Protocol;
+using Pimpolho.Core.Speech;
 
 namespace Pimpolho.Core.Sessions;
 
@@ -13,8 +14,13 @@ namespace Pimpolho.Core.Sessions;
 /// chegar no meio de um turno), processa uma mensagem do usuário por vez e
 /// manda as ações de volta. É o IActionSink do cérebro.
 /// </summary>
-public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger) : IActionSink
+public sealed class BrainSession(
+    WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
+    ISpeechToText? stt = null, SpeechOptions? speech = null) : IActionSink
 {
+    /// <summary>30 s de voz a 16 kHz em base64 cabem com folga.</summary>
+    public const int MaxMessageBytes = 4 * 1024 * 1024;
+
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly SemaphoreSlim _turnLock = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pendingConfirms = new();
@@ -23,7 +29,7 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
 
     public async Task RunAsync(CancellationToken ct)
     {
-        await SendAsync(OutboundMessage.Welcome(brain.Name), ct);
+        await SendAsync(OutboundMessage.Welcome(brain.Name, stt?.Status ?? "desligado"), ct);
         var running = new List<Task>();
 
         while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -55,7 +61,7 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
                     _authenticated = true;
                     break;
 
-                case "user_message" when !_authenticated:
+                case "user_message" or "audio_message" when !_authenticated:
                     await SendAsync(OutboundMessage.Error(msg.Id, "Mande o hello com o token primeiro."), ct);
                     break;
 
@@ -67,6 +73,11 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
                     }
                     running.RemoveAll(t => t.IsCompleted);
                     running.Add(RunTurnAsync(msg, ct));
+                    break;
+
+                case "audio_message":
+                    running.RemoveAll(t => t.IsCompleted);
+                    running.Add(RunAudioTurnAsync(msg, ct));
                     break;
 
                 case "confirm":
@@ -88,14 +99,58 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
         try { await Task.WhenAll(running); } catch (Exception) { /* conexão caiu no meio do turno */ }
     }
 
-    private async Task RunTurnAsync(InboundMessage msg, CancellationToken ct)
+    private Task RunTurnAsync(InboundMessage msg, CancellationToken ct) => RunExclusiveAsync(msg, async () =>
+    {
+        await brain.HandleAsync(new BrainTurn(msg.Text!, msg.Status), this, ct);
+        await SendAsync(OutboundMessage.Done(msg.Id), ct);
+    }, ct);
+
+    /// <summary>Voz: transcreve, devolve o texto pro Godot mostrar e segue como uma mensagem normal.</summary>
+    private Task RunAudioTurnAsync(InboundMessage msg, CancellationToken ct) => RunExclusiveAsync(msg, async () =>
+    {
+        if (stt is null || !stt.Ready)
+        {
+            await SendAsync(OutboundMessage.Error(msg.Id, $"Voz indisponível ({stt?.Status ?? "desligado"})."), ct);
+            await SendAsync(OutboundMessage.Done(msg.Id), ct);
+            return;
+        }
+
+        float[] samples;
+        try
+        {
+            var pcm = Convert.FromBase64String(msg.Audio ?? "");
+            samples = AudioConvert.Pcm16ToWhisper(pcm, msg.SampleRate ?? 0, msg.Channels ?? 1);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            await SendAsync(OutboundMessage.Error(msg.Id, "Áudio inválido."), ct);
+            await SendAsync(OutboundMessage.Done(msg.Id), ct);
+            return;
+        }
+
+        var maxSamples = (speech?.MaxSeconds ?? 30) * AudioConvert.WhisperRate;
+        if (samples.Length > maxSamples) samples = samples[..maxSamples];
+
+        var text = samples.Length < AudioConvert.WhisperRate / 4 ? "" : await stt.TranscribeAsync(samples, ct);
+        await SendAsync(OutboundMessage.Transcript(msg.Id, text), ct);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            await SendActionAsync("falar", new JsonObject { ["texto"] = "Não entendi. Fala de novo?" }, ct);
+        }
+        else
+        {
+            await brain.HandleAsync(new BrainTurn(text, msg.Status), this, ct);
+        }
+        await SendAsync(OutboundMessage.Done(msg.Id), ct);
+    }, ct);
+
+    private async Task RunExclusiveAsync(InboundMessage msg, Func<Task> work, CancellationToken ct)
     {
         await _turnLock.WaitAsync(ct);
         try
         {
             _currentReplyTo = msg.Id;
-            await brain.HandleAsync(new BrainTurn(msg.Text!, msg.Status), this, ct);
-            await SendAsync(OutboundMessage.Done(msg.Id), ct);
+            await work();
         }
         catch (OperationCanceledException) { }
         catch (WebSocketException) { }
@@ -156,7 +211,7 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
 
     private async Task<string?> ReceiveTextAsync(CancellationToken ct)
     {
-        var buffer = new byte[8192];
+        var buffer = new byte[64 * 1024];
         using var ms = new MemoryStream();
         while (true)
         {
@@ -176,7 +231,7 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
                 return null;
             }
             ms.Write(buffer, 0, result.Count);
-            if (ms.Length > 64 * 1024) return null; // mensagem grande demais: derruba a conexão
+            if (ms.Length > MaxMessageBytes) return null; // grande demais: derruba a conexão
             if (result.EndOfMessage) return Encoding.UTF8.GetString(ms.ToArray());
         }
     }

@@ -18,6 +18,7 @@ public class WebSocketTests : IClassFixture<WebSocketTests.Factory>, IDisposable
             builder.UseSetting("Pimpolho:Token", "segredo");
             builder.UseSetting("Pimpolho:DataDir", Dir.Path);
             builder.UseSetting("Pimpolho:ConfirmTimeoutSeconds", "5");
+            builder.UseSetting("Speech:Enabled", "false");
         }
 
         protected override void Dispose(bool disposing)

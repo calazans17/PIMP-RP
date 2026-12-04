@@ -9,7 +9,8 @@ seção 3).
 | type | Campos | Quando |
 | --- | --- | --- |
 | `hello` | `token`, `client` | Logo que conecta. Obrigatório se o Core tiver `Token` configurado. |
-| `user_message` | `id`, `text`, `status` | O usuário falou com o Pimpolho. |
+| `user_message` | `id`, `text`, `status` | O usuário escreveu pro Pimpolho. |
+| `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status` | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). |
 | `confirm` | `request_id`, `approved` | Resposta a um `confirm_request`. |
 | `reset` | — | Esquece a conversa (`/reset` no chat). |
 
@@ -25,7 +26,8 @@ seção 3).
 
 | type | Campos | Significado |
 | --- | --- | --- |
-| `welcome` | `brain`, `version` | Conectou. `brain` é `claude` ou `offline`. |
+| `welcome` | `brain`, `version`, `stt` | Conectou. `brain` é `claude` ou `offline`; `stt` é o status da voz (`pronto`, `baixando modelo`, `desligado`, `erro: ...`). |
+| `transcript` | `reply_to`, `text` | O que o Core entendeu de um `audio_message` (vazio = não entendeu). Depois vem a resposta normal. |
 | `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). Sem `reply_to` = o Core falando por conta própria (ex: aviso do agente de código). |
 | `confirm_request` | `reply_to`, `request_id`, `title`, `summary` | Ação AMARELA: mostre e pergunte. Sem resposta em 30 s, conta como "não". |
 | `done` | `reply_to` | Acabou a resposta àquela mensagem. |
@@ -60,7 +62,7 @@ sonolento, focado, erro.
 ## Ciclo de uma mensagem
 
 ```
-usuário digita  -> LISTENING
+usuário digita (ou segura Espaço / toca 🎙) -> LISTENING
 manda           -> THINKING   (dormindo: continua dormindo; o cérebro decide acordar)
 action falar    -> SPEAKING por ~0,06 s/letra (2 a 8 s) -> IDLE
 done            -> se ainda THINKING, volta pra IDLE

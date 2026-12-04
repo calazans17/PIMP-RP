@@ -23,6 +23,7 @@ config/icon="res://pimpolho/sprites/expressions/pimpolho_normal.png"
 [audio]
 
 driver/enable_input=true
+general/text_to_speech=true
 
 [display]
 

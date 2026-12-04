@@ -94,6 +94,9 @@ func _ready() -> void:
 	print("\n=== 10. Cérebro v0: ações do Core aplicadas no Pimpolho ===")
 	await _test_brain_actions()
 
+	print("\n=== 11. Voz: empacotar áudio, transcrição, TTS ===")
+	_test_voice()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -528,3 +531,56 @@ func _test_brain_actions() -> void:
 
 	_check("acordar já acordado é recusado", not life_controller.command_action("acordar"))
 	_check("ação de corpo inexistente é recusada", not life_controller.command_action("voar"))
+
+# ---------------------------------------------------------------------------
+# 11. Voz
+# ---------------------------------------------------------------------------
+func _wav(seconds: float, rate: int, stereo: bool, left: int, right: int) -> AudioStreamWAV:
+	var frames := int(seconds * rate)
+	var channels := 2 if stereo else 1
+	var data := PackedByteArray()
+	data.resize(frames * channels * 2)
+	for i in frames:
+		data.encode_s16(i * channels * 2, left)
+		if stereo:
+			data.encode_s16(i * channels * 2 + 2, right)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = stereo
+	wav.data = data
+	return wav
+
+func _test_voice() -> void:
+	var client: PimpolhoBrainClient = room.brain_client
+	var chat = room.chat
+	var voice: PimpolhoVoice = room.voice
+
+	var stereo := _wav(1.0, 44100, true, 8000, 4000)
+	var pcm := PimpolhoVoicePacker.to_pcm16_mono_16k(stereo)
+	_check("packer: 1 s de 44,1 kHz estéreo vira 16000 amostras mono", pcm.size() == 32000)
+	_check("packer: estéreo vira a média dos canais", pcm.decode_s16(0) == 6000 and pcm.decode_s16(31998) == 6000)
+	_check("packer: duração calculada", _approx(PimpolhoVoicePacker.duration_seconds(stereo), 1.0, 0.01))
+	var mono16 := _wav(0.5, 16000, false, -1234, 0)
+	var same := PimpolhoVoicePacker.to_pcm16_mono_16k(mono16)
+	_check("packer: mono 16 kHz passa direto", same.size() == 16000 and same.decode_s16(100) == -1234)
+	var eight := AudioStreamWAV.new()
+	eight.format = AudioStreamWAV.FORMAT_8_BITS
+	_check("packer: formato não suportado devolve vazio", PimpolhoVoicePacker.to_pcm16_mono_16k(eight).is_empty())
+
+	_core({"type": "welcome", "brain": "offline", "stt": "pronto"})
+	_check("welcome guarda o status da voz", client.stt_status == "pronto")
+	_core({"type": "transcript", "reply_to": "a1", "text": "oi pimpolho"})
+	_check("transcript aparece como 'Você: ...'", chat.heard_text() == "Você: oi pimpolho")
+
+	state_machine.change_state(PimpolhoState.State.LISTENING)
+	_check("gravação curta demais é ignorada", chat.send_recording(_wav(0.1, 16000, false, 0, 0)) == "")
+	_check("...e ele volta pra IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+	_check("sem Core conectado, não manda áudio", chat.send_recording(stereo) == "")
+
+	_check("headless: sem voz de TTS, fica só no balão", not voice.can_speak())
+	voice.speak("teste")  # não pode quebrar
+	chat._run_command("/voz off")
+	_check("/voz off desliga a voz", not voice.enabled)
+	chat._run_command("/voz on")
+	_check("/voz on liga de novo", voice.enabled)
