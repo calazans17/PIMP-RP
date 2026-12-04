@@ -158,3 +158,22 @@ chamada real), o WebSocket ponta a ponta com o cérebro offline e o agente de
 código com **git de verdade** (um "GitHub" numa pasta) e scripts no lugar do
 Claude Code e do gh. Rodam no
 GitHub Actions a cada push.
+
+## Rodar na nuvem (sem PC ligado)
+
+O `render.yaml` na raiz sobe o Core no [Render](https://render.com) (plano
+grátis), a partir do `Dockerfile` desta pasta:
+
+1. Entre no Render com a conta do GitHub > **New > Blueprint** > escolha este
+   repositório > cole a `ANTHROPIC_API_KEY` quando pedir > **Apply**.
+2. Quando terminar, abra `https://pimpolho-core-XXXX.onrender.com/health`
+   (o endereço aparece no painel): tem que mostrar `"brain":"claude"`.
+3. Em **Environment**, copie o valor de `PIMPOLHO__TOKEN` (a senha gerada).
+4. No app: `/core wss://pimpolho-core-XXXX.onrender.com/ws SENHA`
+   (note o **wss**, com "s": na nuvem é conexão segura).
+
+Plano grátis: dorme depois de ~15 min sem ninguém conectado e leva ~1 min pra
+acordar; o disco não é guardado, então o histórico da conversa, o gasto do dia
+e o modelo de voz zeram quando ele reinicia (o modelo é baixado de novo, uns
+150 MB). Se ele reiniciar sozinho ao usar a voz (pouca memória no grátis), ponha
+`Speech__Model` = `tiny` no Environment.

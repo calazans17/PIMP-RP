@@ -1,0 +1,24 @@
+# Core do Pimpolho na nuvem (Render, plano grátis). No site do Render:
+# New > Blueprint > escolher este repositório. Ele pede a ANTHROPIC_API_KEY
+# e gera sozinho a senha (PIMPOLHO__TOKEN) que o app usa no /core.
+services:
+  - type: web
+    name: pimpolho-core
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: main
+    dockerfilePath: ./pimpolho-core/Dockerfile
+    dockerContext: ./pimpolho-core
+    healthCheckPath: /health
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - pimpolho-core/**
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false            # você cola a chave no painel; não fica no repo
+      - key: PIMPOLHO__TOKEN
+        generateValue: true    # senha aleatória; copie do painel pro /core do app
+      - key: PIMPOLHO__DAILYBUDGETUSD
+        value: "1.0"

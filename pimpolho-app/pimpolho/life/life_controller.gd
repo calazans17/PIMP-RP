@@ -71,13 +71,13 @@ class_name PimpolhoLifeController
 ## limitados a este retângulo (ver `_wander`/`_clamped`). Fase 2 (infra
 ## de quarto): antes disso eram três margens calculadas em cima do tamanho da
 ## VIEWPORT a cada wander; trocamos por um retângulo fixo porque o "quarto" já
-## é um fundo de tamanho fixo (1280x720, ver world/room.tscn) — usar a
+## é um fundo de tamanho fixo (720x1280 em pé, o chão do quarto — ver world/room.tscn) — usar a
 ## viewport deixaria o Pimpolho andar pra fora do cenário pintado se a janela
-## fosse redimensionada maior que o fundo. O padrão abaixo reproduz exatamente
-## a mesma área das margens antigas (140px nas laterais, 100px no topo, 120px
-## embaixo), então nada muda visualmente — só passa a ter uma única fonte de
-## verdade, fácil de reajustar quando o quarto definitivo chegar.
-@export var walkable_area := Rect2(140.0, 100.0, 1000.0, 500.0)
+## fosse redimensionada maior que o fundo. Tela em pé (dez/2026): o padrão
+## abaixo é o chão de tábuas do quarto (o piso começa em y=760; o retângulo é
+## do CENTRO do sprite, que tem 160px de altura), longe das bordas e da barra
+## de conversa lá embaixo.
+@export var walkable_area := Rect2(90.0, 720.0, 540.0, 400.0)
 
 ## A partir de qual curiosidade (0–100) o "wander" prefere ir brincar com um
 ## objeto de curiosidade do ambiente (se existir um livre) em vez de andar
