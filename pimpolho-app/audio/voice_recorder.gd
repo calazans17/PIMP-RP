@@ -17,6 +17,10 @@ var _effect: AudioEffectRecord
 var _is_recording: bool = false
 
 func _ready() -> void:
+	# Android: a permissão de microfone precisa ser pedida em tempo de execução
+	# (a do manifesto sozinha não basta a partir do Android 6).
+	if OS.get_name() == "Android":
+		OS.request_permissions()
 	mic_player.stream = AudioStreamMicrophone.new()
 	mic_player.bus = "Record"
 

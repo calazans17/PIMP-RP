@@ -359,6 +359,10 @@ func move_to(target: Vector2, on_arrived: Callable = Callable()) -> void:
 	if _walk_tween != null and _walk_tween.is_valid():
 		_walk_tween.kill()
 	var duration: float = distance / max(walk_speed, 1.0)
+	# Um float_to_y de um "wander" anterior ainda rodando brigaria com o
+	# eixo Y deste tween e ele nunca chegaria exatamente no destino.
+	if _float_y_tween != null and _float_y_tween.is_valid():
+		_float_y_tween.kill()
 	_walk_tween = create_tween()
 	_walk_tween.tween_property(self, "position", target, duration)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

@@ -1,0 +1,69 @@
+# Protocolo Godot ↔ Core (Cérebro v0)
+
+WebSocket em `ws://<host>:5080/ws`. Cada mensagem é um JSON de texto com um
+campo `type`. O Godot **mostra e reage**; o Core **pensa e decide** (dossiê,
+seção 3).
+
+## Godot → Core
+
+| type | Campos | Quando |
+| --- | --- | --- |
+| `hello` | `token`, `client` | Logo que conecta. Obrigatório se o Core tiver `Token` configurado. |
+| `user_message` | `id`, `text`, `status` | O usuário escreveu pro Pimpolho. |
+| `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status` | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). |
+| `confirm` | `request_id`, `approved` | Resposta a um `confirm_request`. |
+| `reset` | — | Esquece a conversa (`/reset` no chat). |
+
+`status` é o retrato do Pimpolho naquele instante (`LifeController.get_status()`):
+
+```json
+{"state": "idle", "emotion": "normal", "mood": "feliz",
+ "energy": 72, "curiosity": 30, "social": 55,
+ "action": "wander", "target": ""}
+```
+
+## Core → Godot
+
+| type | Campos | Significado |
+| --- | --- | --- |
+| `welcome` | `brain`, `version`, `stt` | Conectou. `brain` é `claude` ou `offline`; `stt` é o status da voz (`pronto`, `baixando modelo`, `desligado`, `erro: ...`). |
+| `transcript` | `reply_to`, `text` | O que o Core entendeu de um `audio_message` (vazio = não entendeu). Depois vem a resposta normal. |
+| `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). Sem `reply_to` = o Core falando por conta própria (ex: aviso do agente de código). |
+| `confirm_request` | `reply_to`, `request_id`, `title`, `summary` | Ação AMARELA: mostre e pergunte. Sem resposta em 30 s, conta como "não". |
+| `done` | `reply_to` | Acabou a resposta àquela mensagem. |
+| `error` | `reply_to`, `message` | Algo deu errado (token, JSON, mensagem vazia...). |
+
+## Ações (= ferramentas do Claude)
+
+| name | args | Nível | No Godot |
+| --- | --- | --- | --- |
+| `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
+| `mostrar_emocao` | `emocao`, `segundos?` (1–30) | VERDE | Expressão temporária |
+| `ir_ate` | `lugar`: cama, brinquedo, centro, esquerda, direita | VERDE | Anda até lá |
+| `fazer_acao` | `acao`: dormir, acordar, brincar, bocejar, olhar_em_volta, gesto | VERDE | Usa o Life System |
+| `mostrar_painel` | `titulo`, `texto` (≤ 2000) | VERDE | Painel de texto |
+| `pedir_projeto` | `titulo`, `descricao`, `repositorio?` | AMARELO | Não chega como ação: o Core pede confirmação e grava em `data/projetos/` pro agente de código |
+| `ver_projetos` | — | VERDE | Não chega como ação: o Claude lê a fila e responde com `falar` |
+
+Emoções: normal, feliz, confuso, orgulhoso, irritado, triste, assustado,
+sonolento, focado, erro.
+
+## Segurança
+
+- O nível de cada ferramenta está no **código** do Core (`ToolCatalog.cs`), não
+  no prompt. VERDE executa, AMARELO só com confirmação na tela, VERMELHO é
+  sempre recusado por conversa.
+- Todo argumento é validado no Core (tipo, opções, tamanho, campos extras)
+  antes de virar ação, mesmo com o modo strict da API ligado.
+- Teto de gasto diário (`DailyBudgetUsd`). Acabou, o Pimpolho avisa e para de
+  chamar a API até o dia seguinte.
+- `Token` opcional pra quando o Core escuta na rede (celular → PC).
+
+## Ciclo de uma mensagem
+
+```
+usuário digita (ou segura Espaço / toca 🎙) -> LISTENING
+manda           -> THINKING   (dormindo: continua dormindo; o cérebro decide acordar)
+action falar    -> SPEAKING por ~0,06 s/letra (2 a 8 s) -> IDLE
+done            -> se ainda THINKING, volta pra IDLE
+```

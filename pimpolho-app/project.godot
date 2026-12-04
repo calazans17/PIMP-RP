@@ -18,10 +18,12 @@ config/name="Pimpolho"
 config/description="Pimpolho — protótipo visual e de voz (Sprint 0 / Fase 1)"
 run/main_scene="res://world/room.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://pimpolho/sprites/expressions/pimpolho_normal.png"
 
 [audio]
 
 driver/enable_input=true
+general/text_to_speech=true
 
 [display]
 
@@ -36,3 +38,4 @@ window/handheld/orientation="landscape"
 textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

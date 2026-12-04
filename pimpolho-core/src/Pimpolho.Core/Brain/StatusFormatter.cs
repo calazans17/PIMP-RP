@@ -1,0 +1,43 @@
+using System.Globalization;
+using System.Text;
+using Pimpolho.Core.Protocol;
+
+namespace Pimpolho.Core.Brain;
+
+/// <summary>
+/// Monta a mensagem do usuário pro modelo: o status do Pimpolho primeiro,
+/// depois o que a pessoa disse. Fica na mensagem (não no system prompt) pra
+/// não invalidar o cache a cada turno.
+/// </summary>
+public static class StatusFormatter
+{
+    public static string Format(BrainTurn turn)
+    {
+        var sb = new StringBuilder();
+        if (turn.Status is { } s)
+        {
+            sb.Append("<status>");
+            Append(sb, "estado", s.State);
+            Append(sb, "emocao", s.Emotion);
+            Append(sb, "humor", s.Mood);
+            Append(sb, "energia", s.Energy);
+            Append(sb, "curiosidade", s.Curiosity);
+            Append(sb, "social", s.Social);
+            Append(sb, "ultima_acao", s.Action);
+            Append(sb, "objeto", s.Target);
+            sb.Append("</status>\n");
+        }
+        sb.Append("<usuario>").Append(turn.Text.Trim()).Append("</usuario>");
+        return sb.ToString();
+    }
+
+    private static void Append(StringBuilder sb, string key, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value)) sb.Append(' ').Append(key).Append('=').Append(value);
+    }
+
+    private static void Append(StringBuilder sb, string key, double? value)
+    {
+        if (value is { } v) sb.Append(' ').Append(key).Append('=').Append(Math.Round(v).ToString(CultureInfo.InvariantCulture));
+    }
+}

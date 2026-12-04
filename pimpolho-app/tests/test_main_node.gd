@@ -4,7 +4,11 @@ extends Node
 ## Pedro (copiados do PC dele) dentro do motor Godot de verdade, headless —
 ## não é uma reimplementação da lógica, é o código shipado sendo executado.
 ##
-## Uso: godot --headless --path <project> --script test_main.gd
+## Uso (a partir da raiz do repo):
+##   godot --headless --path pimpolho-app --import
+##   godot --headless --path pimpolho-app res://tests/test_main.tscn
+## Sai com código 0 se tudo passou, 1 se algum teste falhou (é o que o CI
+## em .github/workflows/tests.yml usa).
 
 var _pass := 0
 var _fail := 0
@@ -72,6 +76,9 @@ func _ready() -> void:
 	print("\n=== 5. Ciclo de sono (energia -> cama -> Sleeping -> acorda -> libera) ===")
 	await _test_sleep_cycle()
 
+	print("\n=== 5b. Acordado na mão durante o sono libera a cama (APP-010) ===")
+	await _test_manual_wake_releases_bed()
+
 	print("\n=== 6. Ciclo de brincar + regressão do bug corrigido (roleta pausada) ===")
 	await _test_play_cycle_and_bugfix()
 
@@ -83,6 +90,12 @@ func _ready() -> void:
 
 	print("\n=== 9. get_debug_target_info (HUD) ===")
 	_test_debug_target_info()
+
+	print("\n=== 10. Cérebro v0: ações do Core aplicadas no Pimpolho ===")
+	await _test_brain_actions()
+
+	print("\n=== 11. Voz: empacotar áudio, transcrição, TTS ===")
+	_test_voice()
 
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
@@ -302,6 +315,39 @@ func _test_sleep_cycle() -> void:
 	_check("energia recuperou dormindo (> 5 original)", life_controller.get_needs().energy > 5.0)
 
 # ---------------------------------------------------------------------------
+# 5b. Regressão APP-010: acordar na mão (tecla 1/2) enquanto dorme na cama
+#     tem que liberar a cama — antes ela ficava ocupada pra sempre e todo
+#     sono seguinte caía no fallback "dorme onde estiver".
+# ---------------------------------------------------------------------------
+func _test_manual_wake_releases_bed() -> void:
+	life_controller.get_needs().energy = 5.0
+	_check("pré-condição: Bed está livre", not bed.is_occupied)
+
+	life_controller._go_to_sleep()
+	var arrived := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 10.0)
+	_check("chegou na cama e entrou em Sleeping", arrived)
+	_check("Bed ocupada enquanto dorme", bed.is_occupied)
+
+	state_machine.change_state(PimpolhoState.State.LISTENING)  # usuário "acordou" ele na mão
+	_check("APP-010: acordado na mão -> Bed liberada", not bed.is_occupied)
+	_check("APP-010: _current_bed voltou a null", life_controller._current_bed == null)
+	_check("APP-010: _current_target voltou a null", life_controller._current_target == null)
+
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	life_controller._go_to_sleep()
+	# Ele ainda está em cima da cama, então move_to pode chegar na hora
+	# (síncrono) — por isso checa _current_bed, não _traveling_to_object. No
+	# fallback "dorme onde estiver" _current_bed nunca é preenchido.
+	_check("APP-010: próximo sono usa a cama de novo (não cai no fallback)",
+		bed.is_occupied and life_controller._current_bed == bed)
+
+	# Deixa tudo limpo pros próximos testes: dorme, acorda sozinho, libera.
+	await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 10.0)
+	var woke := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.IDLE, 10.0)
+	_check("acordou sozinho depois do segundo sono", woke)
+	_check("Bed livre no fim", not bed.is_occupied)
+
+# ---------------------------------------------------------------------------
 # 6. Ciclo de brincar + regressão do bug (roleta pausada durante TODA a
 #    interação, não só a viagem)
 # ---------------------------------------------------------------------------
@@ -399,3 +445,142 @@ func _test_debug_target_info() -> void:
 	_check("com objeto em uso: menciona 'ocupado'", info.find("ocupado") != -1)
 	bed.release()
 	life_controller._current_target = null
+
+# ---------------------------------------------------------------------------
+# 10. Cérebro v0 — simula o Core mandando mensagens (sem rede: chama o mesmo
+#     ponto de entrada que o WebSocket usa, BrainClient._handle)
+# ---------------------------------------------------------------------------
+func _core(message: Dictionary) -> void:
+	room.brain_client._handle(JSON.stringify(message))
+
+func _test_brain_actions() -> void:
+	var client: PimpolhoBrainClient = room.brain_client
+	var actions: PimpolhoBrainActions = room.brain_actions
+	var chat = room.chat
+	# Desliga a autonomia aqui (roleta só com "idle"): uma ida espontânea ao
+	# brinquedo/cama no meio do teste roubaria os comandos do cérebro.
+	await _wait_until(func(): return not life_controller._traveling_to_object, 30.0)
+	var quiet := PimpolhoDecisionSystem.new()
+	quiet.add("idle", 1.0, 0.0, Callable())
+	life_controller._brain = quiet
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	bed.release()
+	toy.release()
+
+	var status: Dictionary = life_controller.get_status()
+	_check("get_status: tem estado, humor e necessidades",
+		status.has("state") and status.has("mood") and status.has("energy") and status.has("social"))
+	_check("get_status: estado em minúsculas ('idle')", status["state"] == "idle")
+
+	_core({"type": "welcome", "brain": "offline", "version": "teste"})
+	_check("welcome guarda o nome do cérebro", client.brain_name == "offline")
+
+	actions.begin_turn("u1")
+	_check("mensagem enviada -> THINKING", state_machine.current_state == PimpolhoState.State.THINKING)
+
+	_core({"type": "action", "reply_to": "u1", "name": "mostrar_emocao", "args": {"emocao": "orgulhoso", "segundos": 30}})
+	_check("mostrar_emocao aplica a expressão", pimpolho.current_emotion == PimpolhoEmotion.Emotion.PROUD)
+	_check("emoção inválida é recusada", not actions.apply("mostrar_emocao", {"emocao": "pirado"}))
+	_check("ação desconhecida é recusada", not actions.apply("voar_pela_janela", {}))
+
+	_core({"type": "action", "reply_to": "u1", "name": "falar", "args": {"texto": "Oi! Que bom te ver."}})
+	_check("falar -> SPEAKING", state_machine.current_state == PimpolhoState.State.SPEAKING)
+	_check("falar mostra o balão com o texto", chat.is_bubble_visible() and chat.bubble_text() == "Oi! Que bom te ver.")
+
+	_core({"type": "done", "reply_to": "u1"})
+	_check("done no meio da fala não corta a fala", state_machine.current_state == PimpolhoState.State.SPEAKING)
+	var back := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.IDLE, 10.0)
+	_check("depois da fala volta pra IDLE", back)
+
+	actions.begin_turn("u2")
+	_core({"type": "done", "reply_to": "u2"})
+	_check("done sem fala: THINKING -> IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+
+	_core({"type": "action", "name": "mostrar_painel", "args": {"titulo": "Lista", "texto": "1. pão\n2. leite"}})
+	_check("mostrar_painel abre o painel", chat.is_panel_visible())
+
+	var confirmations := []
+	client.confirm_requested.connect(func(id, _t, _s): confirmations.append(id))
+	_core({"type": "confirm_request", "request_id": "c1", "title": "Registrar pedido de projeto?", "summary": "titulo: x"})
+	_check("confirm_request mostra a confirmação", chat.is_confirm_visible() and confirmations == ["c1"])
+	chat._answer_confirm(false)
+	_check("responder fecha a confirmação", not chat.is_confirm_visible())
+
+	_core({"type": "action", "name": "ir_ate", "args": {"lugar": "brinquedo"}})
+	_check("ir_ate trava a autonomia durante a viagem", life_controller._traveling_to_object)
+	var arrived := await _wait_until(func(): return not life_controller._traveling_to_object, 30.0)
+	_check("ir_ate brinquedo: chegou", arrived and pimpolho.position.distance_to(toy.interaction_position()) < 40.0)
+	_check("ir_ate não ocupa o brinquedo", not toy.is_occupied)
+	_check("ir_ate lugar inexistente é recusado", not life_controller.command_go_to("lua"))
+
+	# Dormir mandado pelo cérebro funciona mesmo com ele "falando" (a conversa
+	# é que mandou), e acordar devolve a cama.
+	actions.begin_turn("u3")
+	_core({"type": "action", "reply_to": "u3", "name": "fazer_acao", "args": {"acao": "dormir"}})
+	var slept := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 30.0)
+	_check("fazer_acao dormir: foi pra cama e dormiu", slept and bed.is_occupied)
+	_core({"type": "done", "reply_to": "u3"})
+	_check("dormindo, o done não acorda ele", state_machine.current_state == PimpolhoState.State.SLEEPING)
+
+	actions.begin_turn("u4")
+	_check("mensagem com ele dormindo não acorda sozinha", state_machine.current_state == PimpolhoState.State.SLEEPING)
+	_core({"type": "action", "reply_to": "u4", "name": "fazer_acao", "args": {"acao": "acordar"}})
+	_check("fazer_acao acordar -> IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+	_check("acordar pelo cérebro libera a cama", not bed.is_occupied)
+	_core({"type": "done", "reply_to": "u4"})
+
+	_check("acordar já acordado é recusado", not life_controller.command_action("acordar"))
+	_check("ação de corpo inexistente é recusada", not life_controller.command_action("voar"))
+
+# ---------------------------------------------------------------------------
+# 11. Voz
+# ---------------------------------------------------------------------------
+func _wav(seconds: float, rate: int, stereo: bool, left: int, right: int) -> AudioStreamWAV:
+	var frames := int(seconds * rate)
+	var channels := 2 if stereo else 1
+	var data := PackedByteArray()
+	data.resize(frames * channels * 2)
+	for i in frames:
+		data.encode_s16(i * channels * 2, left)
+		if stereo:
+			data.encode_s16(i * channels * 2 + 2, right)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = stereo
+	wav.data = data
+	return wav
+
+func _test_voice() -> void:
+	var client: PimpolhoBrainClient = room.brain_client
+	var chat = room.chat
+	var voice: PimpolhoVoice = room.voice
+
+	var stereo := _wav(1.0, 44100, true, 8000, 4000)
+	var pcm := PimpolhoVoicePacker.to_pcm16_mono_16k(stereo)
+	_check("packer: 1 s de 44,1 kHz estéreo vira 16000 amostras mono", pcm.size() == 32000)
+	_check("packer: estéreo vira a média dos canais", pcm.decode_s16(0) == 6000 and pcm.decode_s16(31998) == 6000)
+	_check("packer: duração calculada", _approx(PimpolhoVoicePacker.duration_seconds(stereo), 1.0, 0.01))
+	var mono16 := _wav(0.5, 16000, false, -1234, 0)
+	var same := PimpolhoVoicePacker.to_pcm16_mono_16k(mono16)
+	_check("packer: mono 16 kHz passa direto", same.size() == 16000 and same.decode_s16(100) == -1234)
+	var eight := AudioStreamWAV.new()
+	eight.format = AudioStreamWAV.FORMAT_8_BITS
+	_check("packer: formato não suportado devolve vazio", PimpolhoVoicePacker.to_pcm16_mono_16k(eight).is_empty())
+
+	_core({"type": "welcome", "brain": "offline", "stt": "pronto"})
+	_check("welcome guarda o status da voz", client.stt_status == "pronto")
+	_core({"type": "transcript", "reply_to": "a1", "text": "oi pimpolho"})
+	_check("transcript aparece como 'Você: ...'", chat.heard_text() == "Você: oi pimpolho")
+
+	state_machine.change_state(PimpolhoState.State.LISTENING)
+	_check("gravação curta demais é ignorada", chat.send_recording(_wav(0.1, 16000, false, 0, 0)) == "")
+	_check("...e ele volta pra IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+	_check("sem Core conectado, não manda áudio", chat.send_recording(stereo) == "")
+
+	_check("headless: sem voz de TTS, fica só no balão", not voice.can_speak())
+	voice.speak("teste")  # não pode quebrar
+	chat._run_command("/voz off")
+	_check("/voz off desliga a voz", not voice.enabled)
+	chat._run_command("/voz on")
+	_check("/voz on liga de novo", voice.enabled)
