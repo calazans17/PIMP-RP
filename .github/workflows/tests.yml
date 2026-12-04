@@ -1,4 +1,4 @@
-name: Testes do Life System
+name: Testes
 
 on:
   push:
@@ -31,3 +31,17 @@ jobs:
           # sem rodar nada — exige a linha de resultado e zero falhas.
           grep -q "RESULTADO:" test-output.txt
           ! grep -q "  FAIL: " test-output.txt
+
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Testes do Core (C#) — sem chamar a API de verdade
+        working-directory: pimpolho-core
+        run: dotnet test --nologo
