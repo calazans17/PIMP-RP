@@ -16,7 +16,10 @@ RUN npm install -g @anthropic-ai/claude-code && claude --version
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 COPY --from=claude /usr/local /usr/local
-RUN claude --version
+# libgomp1: o Whisper (voz) precisa dela; sem isso dá "Failed to load native whisper library".
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && claude --version
 ENV DISABLE_AUTOUPDATER=1
 WORKDIR /app
 COPY --from=build /app .

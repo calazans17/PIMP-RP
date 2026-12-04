@@ -54,6 +54,12 @@ public sealed class SubscriptionBrain(
             if (_sessionId is not null && sessionId is null) Reset();  // sessão perdida: recomeça na próxima
             await Call(sink, "mostrar_emocao", new() { ["emocao"] = "confuso" }, ct);
             await Call(sink, "falar", new() { ["texto"] = "Minha cabeça deu um nó agora. Tenta de novo daqui a pouco?" }, ct);
+            // O motivo técnico aparece num painel (ex: token inválido), pra não depender do log do servidor.
+            await Call(sink, "mostrar_painel", new()
+            {
+                ["titulo"] = "Erro no cérebro (assinatura)",
+                ["texto"] = Hint(problem),
+            }, ct);
             return;
         }
 
@@ -132,6 +138,25 @@ public sealed class SubscriptionBrain(
                 ["titulo"] = Str(reply, "painel_titulo") ?? "Pimpolho",
                 ["texto"] = panelText.Length > 2000 ? panelText[..2000] : panelText,
             }, ct);
+    }
+
+    /// <summary>Motivo do erro + dica do que fazer, curto pra caber no painel.</summary>
+    public static string Hint(string problem)
+    {
+        var reason = problem.Trim();
+        if (reason.Length > 300) reason = reason[..300] + "...";
+        var lower = reason.ToLowerInvariant();
+        var tip =
+            lower.Contains("not logged in") || lower.Contains("401") || lower.Contains("invalid") || lower.Contains("oauth")
+                ? "O token da assinatura não foi aceito. Gere outro com 'claude setup-token' e troque o CLAUDE_CODE_OAUTH_TOKEN no servidor."
+            : lower.Contains("não achei o programa")
+                ? "O Claude Code não está instalado no servidor."
+            : lower.Contains("tempo limite")
+                ? "Demorou demais pra responder. Tente de novo."
+            : lower.Contains("limit") || lower.Contains("429")
+                ? "Parece o limite de uso da sua assinatura. Espere ele renovar."
+            : "Mande esse texto pro Claude que ele resolve.";
+        return $"{tip}\n\nDetalhe: {(reason.Length > 0 ? reason : "sem detalhe")}";
     }
 
     private static string? Str(JsonObject obj, string key) =>

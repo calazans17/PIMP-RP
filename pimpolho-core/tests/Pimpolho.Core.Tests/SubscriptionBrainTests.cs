@@ -86,9 +86,16 @@ public class SubscriptionBrainTests : IDisposable
         await brain.HandleAsync(new BrainTurn("oi", null), sink, default);
         await brain.HandleAsync(new BrainTurn("e aí", null), sink, default);
         Assert.Contains(sink.Actions, a => a.Name == "falar" && a.Args["texto"]!.GetValue<string>().Contains("nó"));
+        Assert.Contains(sink.Actions, a => a.Name == "mostrar_painel" && a.Args["texto"]!.GetValue<string>().Contains("não logado"));
 
         await brain.HandleAsync(new BrainTurn("oi de novo", null), sink, default);
         Assert.DoesNotContain("--resume", fake.Calls[2].Args);  // perdeu a sessão: recomeçou
+    }
+
+    [Fact]
+    public void Dica_de_token_invalido()
+    {
+        Assert.Contains("setup-token", SubscriptionBrain.Hint("Not logged in · Please run /login"));
     }
 
     [Fact]
