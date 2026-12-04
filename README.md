@@ -25,7 +25,8 @@ Life System local.
 | 0.2 Interage | Começou — necessidades, humor, cama e brinquedo |
 | 0.3 Escuta | Protótipo — grava e repete a voz, sem STT |
 | 0.4 Pensa | **Cérebro v0** — Core C# + Claude por tool use, conversa por texto, confirmação de ações AMARELAS, teto de gasto |
-| 0.5 em diante | Próximo: agente de código no PC (pedidos de projeto viram PR), voz (STT/TTS), memória |
+| 0.5 Faz | **Agente de código** — pedidos de projeto viram pull request (Claude Code numa cópia isolada) |
+| 0.6 em diante | Próximo: voz (STT/TTS), memória |
 
 ## Primeira vez abrindo — passo a passo
 
@@ -107,8 +108,9 @@ mudar.
    enquanto o Claude decide, e Speaking enquanto o balão está na tela.
 
 "Pimpolho, desenvolve um projeto de X" abre um pedido de confirmação na tela;
-confirmando, o pedido vai pra `pimpolho-core/data/projetos/`. O agente que
-pega esses pedidos e devolve um pull request é a próxima sprint.
+confirmando, o pedido vai pra fila do **agente de código**: no seu PC, ele
+roda o Claude Code numa cópia isolada do repositório e abre um pull request
+pra você aprovar; o Pimpolho avisa e mostra o link. Como ligar: README do Core.
 
 No Godot, o cérebro mora em `core/brain/` (`brain_client.gd` = conexão,
 `brain_actions.gd` = ações → Pimpolho) e a conversa em `ui/chat.gd`.
@@ -153,6 +155,7 @@ substituir os filhos visuais — a lógica não depende do desenho.
 ├── docs/                        # dossiê v3 + protocolo.md
 ├── tools/gen_expressions.py     # gera os PNGs de expressão (Python + Pillow)
 ├── .github/workflows/tests.yml  # CI: testes do Godot (headless) e do Core
+├── .github/workflows/android.yml # CI: APK de debug como artefato
 ├── pimpolho-core/               # o cérebro: ASP.NET + Claude (ver README próprio)
 └── pimpolho-app/                # projeto Godot (abra este no editor)
     ├── project.godot
@@ -178,12 +181,11 @@ substituir os filhos visuais — a lógica não depende do desenho.
 
 O plano está no doc "Pimpolho — Próximos passos". Resumo:
 
-1. **APK Android** (fecha a Sprint 0) — agora com o celular conversando com o Core no PC.
-2. **Agente de código no PC** — lê `data/projetos/`, roda o Claude Code num
-   branch e abre um pull request que você aprova.
-3. **Voz** — o que você fala vira texto (STT) e a fala dele vira áudio (TTS),
+1. **APK no celular** — o GitHub Actions já gera (aba Actions > APK Android >
+   artefato `pimpolho-apk`); falta instalar e conversar com o Core no PC.
+2. **Voz** — o que você fala vira texto (STT) e a fala dele vira áudio (TTS),
    usando o mesmo protocolo.
-4. **Memória** — o que ele aprende sobre você, em arquivos que você consegue ler e editar.
+3. **Memória** — o que ele aprende sobre você, em arquivos que você consegue ler e editar.
 
 ## Sobre o Godot
 

@@ -1,5 +1,6 @@
 using Anthropic;
 using Pimpolho.Core;
+using Pimpolho.Core.Agent;
 using Pimpolho.Core.Brain;
 using Pimpolho.Core.Protocol;
 using Pimpolho.Core.Safety;
@@ -12,7 +13,16 @@ var options = builder.Configuration.GetSection("Pimpolho").Get<PimpolhoOptions>(
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(new ProjectQueue(Path.Combine(options.DataDir, "projetos")));
 builder.Services.AddSingleton(new SpendGuard(Path.Combine(options.DataDir, "gasto.json"), options.DailyBudgetUsd));
-builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>()));
+var agentOptions = builder.Configuration.GetSection("Agent").Get<AgentOptions>() ?? new AgentOptions();
+if (string.IsNullOrWhiteSpace(agentOptions.WorkspaceDir))
+    agentOptions.WorkspaceDir = Path.Combine(options.DataDir, "agente");
+builder.Services.AddSingleton(agentOptions);
+builder.Services.AddSingleton<ICommandRunner, ProcessRunner>();
+builder.Services.AddSingleton<ProjectAgent>();
+builder.Services.AddSingleton<SessionHub>();
+builder.Services.AddHostedService<AgentWorker>();
+builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(
+    sp.GetRequiredService<ProjectQueue>(), agentOptions.Repos.Keys.ToList()));
 builder.Services.AddSingleton<ToolExecutor>();
 builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
@@ -20,16 +30,18 @@ builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, opt
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 
-app.MapGet("/health", (IBrainFactory brain, SpendGuard spend) => Results.Ok(new
+app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub) => Results.Ok(new
 {
     ok = true,
     version = CoreInfo.Version,
     brain = brain.Name,
+    agent = agent.Enabled,
+    sessions = hub.Count,
     spent_today_usd = spend.SpentToday,
     daily_budget_usd = spend.DailyBudget,
 }));
 
-app.Map("/ws", async (HttpContext context, IBrainFactory brains, ILoggerFactory loggers) =>
+app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub, ILoggerFactory loggers) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -38,7 +50,15 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, ILoggerFactory 
     }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
     var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>());
-    await session.RunAsync(context.RequestAborted);
+    var id = hub.Add(session);
+    try
+    {
+        await session.RunAsync(context.RequestAborted);
+    }
+    finally
+    {
+        hub.Remove(id);
+    }
 });
 
 app.Logger.LogInformation("Pimpolho Core {Version} — cérebro: {Brain}",

@@ -1,37 +1,103 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Pimpolho.Core.Tasks;
 
+public static class ProjectStatus
+{
+    public const string Pending = "aguardando_agente";
+    public const string Running = "em_andamento";
+    public const string PullRequest = "pr_aberto";
+    public const string LocalReady = "pronto_local";
+    public const string Failed = "falhou";
+}
+
+/// <summary>Um pedido de projeto. Fica salvo como JSON em {DataDir}/projetos/{Id}.json.</summary>
+public sealed record ProjectRequest
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public required string Description { get; init; }
+    /// <summary>Apelido de um repositório configurado, ou null pra projeto novo.</summary>
+    public string? Repo { get; init; }
+    public string Status { get; init; } = ProjectStatus.Pending;
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; init; } = DateTime.UtcNow;
+    public string? Branch { get; init; }
+    public string? PrUrl { get; init; }
+    public string? LocalPath { get; init; }
+    public string? Summary { get; init; }
+    public string? Error { get; init; }
+}
+
 /// <summary>
-/// Fila de pedidos de projeto ("Pimpolho, desenvolve X"). Cada pedido vira um
-/// JSON em {DataDir}/projetos/. Na próxima sprint, o agente do PC lê essa fila,
-/// roda o Claude Code num branch e abre um pull request pro usuário aprovar.
+/// Fila de pedidos de projeto ("Pimpolho, desenvolve X"). Um arquivo por
+/// pedido, gravado de forma atômica — dá pra abrir e ler (ou corrigir) na mão.
 /// </summary>
 public sealed partial class ProjectQueue(string directory)
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
     public string Directory { get; } = directory;
 
-    public async Task<string> EnqueueAsync(string title, string description, CancellationToken ct)
+    public async Task<string> EnqueueAsync(string title, string description, CancellationToken ct, string? repo = null)
     {
-        System.IO.Directory.CreateDirectory(Directory);
-        var id = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Slug(title)}";
-        var entry = new
+        var request = new ProjectRequest
         {
-            id,
-            title,
-            description,
-            status = "aguardando_agente",
-            created_at = DateTime.UtcNow,
+            Id = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Slug(title)}",
+            Title = title,
+            Description = description,
+            Repo = string.IsNullOrWhiteSpace(repo) || repo == "novo" ? null : repo,
         };
-        var path = Path.Combine(Directory, id + ".json");
-        var tmp = path + ".tmp";
-        await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(entry, new JsonSerializerOptions { WriteIndented = true }), ct);
-        File.Move(tmp, path, overwrite: true);
-        return id;
+        await SaveAsync(request, ct);
+        return request.Id;
     }
 
-    private static string Slug(string text)
+    public async Task SaveAsync(ProjectRequest request, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            System.IO.Directory.CreateDirectory(Directory);
+            var path = Path.Combine(Directory, request.Id + ".json");
+            var tmp = path + ".tmp";
+            await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(request with { UpdatedAt = DateTime.UtcNow }, JsonOptions), ct);
+            File.Move(tmp, path, overwrite: true);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    /// <summary>Todos os pedidos, do mais antigo pro mais novo. Arquivos ilegíveis são ignorados.</summary>
+    public async Task<List<ProjectRequest>> ListAsync(CancellationToken ct)
+    {
+        var result = new List<ProjectRequest>();
+        if (!System.IO.Directory.Exists(Directory)) return result;
+        foreach (var file in System.IO.Directory.GetFiles(Directory, "*.json").Order())
+        {
+            try
+            {
+                var request = JsonSerializer.Deserialize<ProjectRequest>(await File.ReadAllTextAsync(file, ct), JsonOptions);
+                if (request is not null) result.Add(request);
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return result;
+    }
+
+    public static string Slug(string text)
     {
         var normalized = text.Normalize(System.Text.NormalizationForm.FormD);
         var ascii = new string(normalized.Where(c =>

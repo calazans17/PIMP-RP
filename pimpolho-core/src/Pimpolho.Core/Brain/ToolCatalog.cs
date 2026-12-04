@@ -38,7 +38,23 @@ public sealed class ToolCatalog
 
     public ToolDefinition? Find(string name) => _tools.GetValueOrDefault(name);
 
-    public static ToolCatalog CreateDefault(ProjectQueue projects) => new(
+    public static ToolCatalog CreateDefault(ProjectQueue projects, IReadOnlyCollection<string>? repos = null)
+    {
+        repos ??= [];
+        var projectProperties = new JsonObject
+        {
+            ["titulo"] = Str(80, "Nome curto do pedido."),
+            ["descricao"] = Str(2000, "O que construir ou mudar, com os detalhes que o usuário deu."),
+        };
+        var projectRequired = new List<string> { "titulo", "descricao" };
+        if (repos.Count > 0)
+        {
+            projectProperties["repositorio"] = Enum([.. repos, "novo"],
+                "Em qual projeto existente mexer, ou 'novo' para começar um do zero. Se não ficar claro, pergunte antes.");
+            projectRequired.Add("repositorio");
+        }
+
+        return new(
     [
         new ToolDefinition(
             "falar",
@@ -89,22 +105,36 @@ public sealed class ToolCatalog
             "pedir_projeto",
             "Registra um pedido de desenvolvimento (código, site, app, ajuste num projeto) para o agente de código no PC. " +
             "Use só quando o usuário pedir explicitamente pra construir ou mudar algo. O usuário confirma na tela antes; " +
-            "o resultado sempre volta como um pull request que ele mesmo aprova.",
+            "o agente trabalha numa cópia isolada e o resultado volta como um pull request que ele mesmo aprova.",
             ToolLevel.Amarelo,
-            Schema(new()
-            {
-                ["titulo"] = Str(80, "Nome curto do pedido."),
-                ["descricao"] = Str(2000, "O que construir ou mudar, com os detalhes que o usuário deu."),
-            }, "titulo", "descricao"),
+            Schema(projectProperties, [.. projectRequired]),
             async (args, sink, ct) =>
             {
                 var id = await projects.EnqueueAsync(
-                    args["titulo"]!.GetValue<string>(), args["descricao"]!.GetValue<string>(), ct);
-                return $"Pedido {id} registrado na fila. O agente de código do PC ainda está sendo construído; " +
-                       "avise que ficou anotado e que o resultado vai virar um pull request pra ele aprovar.";
+                    args["titulo"]!.GetValue<string>(), args["descricao"]!.GetValue<string>(), ct,
+                    args["repositorio"]?.GetValue<string>());
+                return $"Pedido {id} registrado na fila do agente de código. Avise que ficou anotado; " +
+                       "você mesmo vai avisar quando o pull request ficar pronto.";
             },
             ConfirmTitle: "Registrar pedido de projeto?"),
+
+        new ToolDefinition(
+            "ver_projetos",
+            "Consulta a fila de pedidos de projeto (status, link do pull request, erro). Use quando o usuário perguntar " +
+            "sobre os projetos dele.",
+            ToolLevel.Verde,
+            Schema(new JsonObject()),
+            async (_, _, ct) =>
+            {
+                var all = await projects.ListAsync(ct);
+                if (all.Count == 0) return "Nenhum pedido de projeto ainda.";
+                return string.Join("\n", all.TakeLast(10).Select(r =>
+                    $"- {r.Title}: {r.Status}" +
+                    (r.PrUrl is null ? "" : $" ({r.PrUrl})") +
+                    (r.Error is null ? "" : $" — erro: {r.Error}")));
+            }),
     ]);
+    }
 
     /// <summary>Handler padrão: repassa os argumentos pro Godot como um "action" com o mesmo nome.</summary>
     public static Func<JsonObject, IActionSink, CancellationToken, Task<string>> SendAction(string name) =>

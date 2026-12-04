@@ -115,6 +115,10 @@ public sealed class BrainSession(WebSocket socket, IBrain brain, PimpolhoOptions
     public Task SendActionAsync(string name, JsonObject args, CancellationToken ct) =>
         SendAsync(OutboundMessage.Action(_currentReplyTo, name, args), ct);
 
+    /// <summary>Ação que não responde a nenhuma mensagem (ex: aviso do agente de código).</summary>
+    public Task SendSpontaneousActionAsync(string name, JsonObject args, CancellationToken ct) =>
+        _authenticated ? SendAsync(OutboundMessage.Action(null, name, args), ct) : Task.CompletedTask;
+
     public async Task<bool> RequestConfirmationAsync(string title, string summary, CancellationToken ct)
     {
         var id = Guid.NewGuid().ToString("N")[..12];

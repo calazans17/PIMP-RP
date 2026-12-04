@@ -26,7 +26,7 @@ seção 3).
 | type | Campos | Significado |
 | --- | --- | --- |
 | `welcome` | `brain`, `version` | Conectou. `brain` é `claude` ou `offline`. |
-| `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). |
+| `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). Sem `reply_to` = o Core falando por conta própria (ex: aviso do agente de código). |
 | `confirm_request` | `reply_to`, `request_id`, `title`, `summary` | Ação AMARELA: mostre e pergunte. Sem resposta em 30 s, conta como "não". |
 | `done` | `reply_to` | Acabou a resposta àquela mensagem. |
 | `error` | `reply_to`, `message` | Algo deu errado (token, JSON, mensagem vazia...). |
@@ -40,7 +40,8 @@ seção 3).
 | `ir_ate` | `lugar`: cama, brinquedo, centro, esquerda, direita | VERDE | Anda até lá |
 | `fazer_acao` | `acao`: dormir, acordar, brincar, bocejar, olhar_em_volta, gesto | VERDE | Usa o Life System |
 | `mostrar_painel` | `titulo`, `texto` (≤ 2000) | VERDE | Painel de texto |
-| `pedir_projeto` | `titulo`, `descricao` | AMARELO | Não chega como ação: o Core pede confirmação e grava em `data/projetos/` |
+| `pedir_projeto` | `titulo`, `descricao`, `repositorio?` | AMARELO | Não chega como ação: o Core pede confirmação e grava em `data/projetos/` pro agente de código |
+| `ver_projetos` | — | VERDE | Não chega como ação: o Claude lê a fila e responde com `falar` |
 
 Emoções: normal, feliz, confuso, orgulhoso, irritado, triste, assustado,
 sonolento, focado, erro.

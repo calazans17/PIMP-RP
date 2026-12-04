@@ -46,6 +46,45 @@ dotnet run --project src/Pimpolho.Core --urls http://0.0.0.0:5080
 E no chat do Pimpolho no celular: `/core ws://IP-DO-PC:5080/ws uma-senha-qualquer`
 (fica salvo). Libere a porta 5080 no firewall do Windows se pedir.
 
+## Agente de código: "Pimpolho, desenvolve um projeto"
+
+Quando você confirma um pedido de projeto na tela, ele vai pra fila
+(`data/projetos/`). Com o agente ligado, o Core pega um pedido por vez e:
+
+**Num repositório seu** (configurado em `Agent:Repos`):
+1. baixa o estado atual do GitHub (`git fetch`);
+2. cria uma **cópia isolada** (`git worktree`) num branch `pimpolho/<pedido>` a partir do main — a pasta onde você trabalha não é tocada;
+3. roda o **Claude Code** nessa cópia (`claude -p`, sem shell livre: só editar arquivos e comandos de teste/build);
+4. faz commit, envia o branch e abre um **pull request** com `gh`;
+5. o Pimpolho avisa e mostra o link. Entrar no main é decisão sua, no merge.
+
+**Projeto novo** (`repositorio: novo`, ou sem repositórios configurados): cria
+uma pasta em `data/agente/novos/<pedido>` com git e faz um commit local.
+
+Pergunte "como estão meus projetos?" e ele consulta a fila (`ver_projetos`).
+
+### Ligar no seu PC
+
+Precisa do [Claude Code](https://claude.com/claude-code) e do
+[GitHub CLI](https://cli.github.com) instalados e logados (`claude` e
+`gh auth login`). No `appsettings.json`:
+
+```json
+"Agent": {
+  "Enabled": true,
+  "Repos": {
+    "pimpolho": "C:/Users/voce/code/PIMP-RP",
+    "portfolio": "C:/Users/voce/code/debtrasladacao.github.io"
+  }
+}
+```
+
+O apelido é o que o Claude oferece na hora do pedido. Outras chaves:
+`MaxTurns` (40), `TimeoutMinutes` (30), `Model` (vazio = padrão do Claude
+Code), `AllowedTools` (o que o Claude Code pode fazer sem perguntar).
+
+O Claude Code usa o seu login dele (assinatura), não a chave da API do Core.
+
 ## Configuração (`appsettings.json`, seção `Pimpolho`)
 
 | Chave | Padrão | O que é |
@@ -73,7 +112,10 @@ Qualquer chave vira variável de ambiente com `PIMPOLHO__` na frente
 | `Brain/OfflineBrain.cs` | Cérebro de reserva, por palavra-chave |
 | `Brain/SystemPrompt.cs` | Personalidade e regras de fala (curto de propósito) |
 | `Safety/SpendGuard.cs` | Teto de gasto diário, persistido em `data/gasto.json` |
-| `Tasks/ProjectQueue.cs` | Fila de pedidos de projeto (`data/projetos/`) pro agente do PC |
+| `Tasks/ProjectQueue.cs` | Fila de pedidos de projeto (`data/projetos/`) |
+| `Agent/ProjectAgent.cs` | Faz um pedido: cópia isolada -> Claude Code -> commit -> push -> pull request |
+| `Agent/AgentWorker.cs` | Pega um pedido por vez e avisa o Pimpolho quando começa e termina |
+| `Sessions/SessionHub.cs` | Conexões abertas, pra o Core falar sem ser resposta (avisos do agente) |
 | `Sessions/BrainSession.cs` | Uma conexão WebSocket: mensagens, confirmações, envio de ações |
 
 Ferramenta nova = um `ToolDefinition` em `ToolCatalog.cs` + um `match` em
@@ -93,5 +135,7 @@ dotnet test
 
 Cobrem o portão (argumentos inválidos, AMARELO confirmado/recusado,
 VERMELHO), o teto de gasto, o laço do Claude contra uma **API falsa** (nenhuma
-chamada real) e o WebSocket ponta a ponta com o cérebro offline. Rodam no
+chamada real), o WebSocket ponta a ponta com o cérebro offline e o agente de
+código com **git de verdade** (um "GitHub" numa pasta) e scripts no lugar do
+Claude Code e do gh. Rodam no
 GitHub Actions a cada push.
