@@ -1,0 +1,94 @@
+name: APK Android
+
+# Gera um APK de debug (arm64, Android 8+) a cada push que mexe no app, e sob
+# demanda (aba Actions > APK Android > Run workflow). O APK sai como artefato
+# do run: baixar o .zip, extrair e instalar no celular (permitir "fontes
+# desconhecidas"). É assinado com uma chave de debug gerada na hora — serve
+# pra testar, não pra loja.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "pimpolho-app/**"
+      - ".github/workflows/android.yml"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: "4.7"
+      GODOT_RELEASE: "4.7-stable"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache dos export templates
+        id: templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_RELEASE }}
+
+      - name: Baixar Godot
+        run: |
+          curl -sSLf -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_RELEASE}_linux.x86_64" godot
+          chmod +x godot
+
+      - name: Baixar export templates
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          curl -sSLf -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          unzip -q templates.tpz
+          DEST="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$DEST"
+          mv templates/* "$DEST/"
+          ls "$DEST" | head
+
+      - name: Chave de debug + configuração do editor (SDK do Android do runner)
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres "editor_settings-${GODOT_VERSION}.tres"; do
+            cat > ~/.config/godot/$f <<EOS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${RUNNER_TEMP}/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOS
+          done
+          sed -i 's/^          //' ~/.config/godot/*.tres
+          cat ~/.config/godot/editor_settings-4.tres
+
+      - name: Importar o projeto
+        run: timeout 180 ./godot --headless --path pimpolho-app --import || true
+
+      - name: Exportar APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          timeout 600 ./godot --headless --path pimpolho-app --export-debug "Android" "$PWD/build/pimpolho.apk" 2>&1 | tee export.log
+          test -s build/pimpolho.apk
+          ls -lh build/pimpolho.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pimpolho-apk
+          path: build/pimpolho.apk
+          retention-days: 30
