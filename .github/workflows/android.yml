@@ -3,8 +3,10 @@ name: APK Android
 # Gera um APK de debug (arm64, Android 8+) a cada push que mexe no app, e sob
 # demanda (aba Actions > APK Android > Run workflow). O APK sai como artefato
 # do run: baixar o .zip, extrair e instalar no celular (permitir "fontes
-# desconhecidas"). É assinado com uma chave de debug gerada na hora — serve
-# pra testar, não pra loja.
+# desconhecidas"). É assinado com a chave de debug FIXA do repositório
+# (android/debug.keystore, senha "android" — de propósito pública, só serve
+# pra testar, não pra loja): toda versão nova tem a mesma assinatura, então
+# instala por cima da antiga sem desinstalar e sem perder os dados.
 
 on:
   workflow_dispatch:
@@ -54,9 +56,8 @@ jobs:
 
       - name: Chave de debug + configuração do editor (SDK do Android do runner)
         run: |
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" \
-            -storepass android -keypass android -alias androiddebugkey \
-            -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          cp android/debug.keystore "$RUNNER_TEMP/debug.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/debug.keystore" -storepass android | grep -i fingerprint
           mkdir -p ~/.config/godot
           for f in editor_settings-4.tres "editor_settings-${GODOT_VERSION}.tres"; do
             cat > ~/.config/godot/$f <<EOS

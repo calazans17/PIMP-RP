@@ -27,11 +27,14 @@ general/text_to_speech=true
 
 [display]
 
-window/size/viewport_width=1280
-window/size/viewport_height=720
-window/size/resizable=false
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/size/resizable=true
+window/size/window_width_override=405
+window/size/window_height_override=720
 window/stretch/mode="canvas_items"
-window/handheld/orientation="landscape"
+window/stretch/aspect="keep_width"
+window/handheld/orientation=1
 
 [rendering]
 

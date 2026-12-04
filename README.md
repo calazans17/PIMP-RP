@@ -35,8 +35,9 @@ Life System local.
 2. Clique em **Importar** (Import).
 3. Aponte pra pasta `pimpolho-app/` e selecione o `project.godot` dentro dela.
 4. Se o Godot perguntar se quer "converter" o projeto, pode aceitar.
-5. Aperte **F5**. Uma janela 1280x720 abre com o quarto, a cama, o brinquedo,
-   o Pimpolho e o HUD de debug no canto.
+5. Aperte **F5**. Uma janela em pé (formato de celular, 720x1280 por dentro)
+   abre com o quarto, a cama, o brinquedo e o Pimpolho. O HUD de debug começa
+   escondido: **F3** (ou `/debug` no chat) mostra.
 
 Avisos amarelos no console na primeira abertura (layout de UI etc.) podem ser
 ignorados — é o editor processando cenas escritas à mão.
@@ -48,7 +49,7 @@ ignorados — é o editor processando cenas escritas à mão.
 | `1`–`5` | Troca o estado na mão: Idle, Listening, Thinking, Speaking, Sleeping |
 | `R` | Grava / para de gravar do microfone |
 | `P` | Repete a última gravação pela "boca" do Pimpolho |
-| `F3` | Modo observação: esconde o HUD ("criatura, não dashboard") |
+| `F3` | Mostra/esconde o HUD de debug (no celular: `/debug` no chat) |
 | `Enter` | Abre a caixa de conversa (precisa do Core rodando) |
 | `Espaço` (segurar) | Fala com ele: solta pra mandar. No celular: botão 🎙 |
 
@@ -161,6 +162,7 @@ substituir os filhos visuais — a lógica não depende do desenho.
 ├── tools/gen_expressions.py     # gera os PNGs de expressão (Python + Pillow)
 ├── .github/workflows/tests.yml  # CI: testes do Godot (headless) e do Core
 ├── .github/workflows/android.yml # CI: APK de debug como artefato
+├── android/debug.keystore       # chave de debug fixa (senha "android", só pra teste)
 ├── pimpolho-core/               # o cérebro: ASP.NET + Claude (ver README próprio)
 └── pimpolho-app/                # projeto Godot (abra este no editor)
     ├── project.godot
@@ -175,7 +177,7 @@ substituir os filhos visuais — a lógica não depende do desenho.
     ├── world/
     │   ├── room.tscn / .gd      # cena principal: Background / InteractiveObjects / Pimpolho / Foreground / UI
     │   └── interactive_object.gd
-    ├── ui/hud.tscn / .gd        # HUD de debug (F3 esconde)
+    ├── ui/hud.tscn / .gd        # HUD de debug (escondido; F3 ou /debug)
     ├── ui/chat.gd               # caixa de conversa, balão, painel, confirmação
     ├── audio/voice_recorder.gd
     ├── tests/                   # suíte headless
@@ -188,6 +190,8 @@ O plano está no doc "Pimpolho — Próximos passos". Resumo:
 
 1. **APK no celular** — o GitHub Actions já gera (aba Actions > APK Android >
    artefato `pimpolho-apk`); falta instalar e conversar com o Core no PC.
+   O APK é assinado sempre com a mesma chave de debug (`android/debug.keystore`),
+   então versão nova instala por cima da anterior.
 2. **Memória** — o que ele aprende sobre você, em arquivos que você consegue ler e editar.
 
 ## Sobre o Godot

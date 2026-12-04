@@ -58,11 +58,14 @@ func _ready() -> void:
 	chat.life_controller = life_controller
 	chat.voice_recorder = voice_recorder
 	chat.voice = voice
+	chat.hud = hud
 	chat.setup()
+	# Começa só com o quarto e ele na tela; os números voltam com F3 ou /debug.
+	hud.visible = false
 	print("Pimpolho — atalhos de debug (além do HUD na tela):")
 	print("  R = gravar/parar   P = repetir última gravação")
 	print("  1-5 = Idle/Listening/Thinking/Speaking/Sleeping")
-	print("  F3 = alternar HUD de debug (modo observação)")
+	print("  F3 (ou /debug no chat) = alternar HUD de debug")
 	print("  Enter = escrever pro Pimpolho   Espaço (segurar) = falar com ele")
 	print("  (precisa do Core rodando — ver pimpolho-core/)")
 

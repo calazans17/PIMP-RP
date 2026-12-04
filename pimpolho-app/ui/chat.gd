@@ -11,6 +11,7 @@ extends CanvasLayer
 ##   /core ws://IP:5080/ws [token]   troca o endereço do Core (ex: celular -> PC)
 ##   /voz on | off                   liga/desliga a voz dele (o balão continua)
 ##   /reset                          começa a conversa do zero
+##   /debug                          mostra/esconde o painel de números (HUD)
 
 signal listening_changed(active: bool)
 
@@ -21,6 +22,7 @@ var state_machine: PimpolhoStateMachine
 var life_controller: PimpolhoLifeController
 var voice_recorder: Node
 var voice: PimpolhoVoice
+var hud: CanvasLayer
 
 const MAX_TALK_SECONDS := 30.0
 
@@ -42,6 +44,8 @@ var _heard_label: Label
 var _heard_id := 0
 var _talking := false
 var _talk_id := 0
+var _root: Control
+var _bar: HBoxContainer
 
 func _ready() -> void:
 	layer = 5
@@ -67,11 +71,26 @@ func focus_input() -> void:
 	_input.grab_focus()
 
 func _process(_delta: float) -> void:
+	_follow_keyboard()
 	if _bubble.visible and pimpolho != null:
 		var head := pimpolho.get_global_transform_with_canvas().origin
+		var width := get_viewport().get_visible_rect().size.x
 		_bubble.position = Vector2(
-			clampf(head.x - _bubble.size.x / 2.0, 8.0, 1280.0 - _bubble.size.x - 8.0),
-			maxf(head.y - 150.0 - _bubble.size.y, 8.0))
+			clampf(head.x - _bubble.size.x / 2.0, 8.0, width - _bubble.size.x - 8.0),
+			maxf(head.y - 100.0 - _bubble.size.y, 8.0))
+
+## No celular o teclado virtual cobre a parte de baixo da tela: sobe a barra
+## de conversa pra ficar logo acima dele enquanto ele estiver aberto.
+func _follow_keyboard() -> void:
+	var lift := 0.0
+	var keyboard := DisplayServer.virtual_keyboard_get_height()
+	var window_h := DisplayServer.window_get_size().y
+	if keyboard > 0 and window_h > 0:
+		lift = keyboard * get_viewport().get_visible_rect().size.y / window_h
+	_bar.offset_top = -76.0 - lift
+	_bar.offset_bottom = -16.0 - lift
+	_heard_label.offset_top = -120.0 - lift
+	_heard_label.offset_bottom = -84.0 - lift
 
 # --- voz ---------------------------------------------------------------------
 
@@ -194,8 +213,12 @@ func _run_command(text: String) -> void:
 				return
 			voice.set_enabled(parts.size() < 2 or parts[1] != "off")
 			show_speech("Voz %s." % ("ligada" if voice.enabled else "desligada (só balão)"), 2.5)
+		"/debug":
+			if hud != null:
+				hud.visible = not hud.visible
+				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/reset")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/reset\n/debug")
 
 func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):
@@ -267,18 +290,32 @@ func is_confirm_visible() -> bool:
 # --- montagem da UI (em código: menos arquivo .tscn pra manter à mão) ---------
 
 func _build_ui() -> void:
-	var bar := HBoxContainer.new()
-	bar.position = Vector2(360, 670)
-	bar.size = Vector2(900, 40)
-	add_child(bar)
+	# Tudo dentro de um Control do tamanho da tela: as âncoras seguem a tela
+	# (em pé, qualquer altura de celular) e a fonte fica maior pro dedo.
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var theme := Theme.new()
+	theme.default_font_size = 24
+	_root.theme = theme
+	add_child(_root)
+
+	_bar = HBoxContainer.new()
+	_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_bar.offset_left = 12.0
+	_bar.offset_right = -12.0
+	_bar.offset_top = -76.0
+	_bar.offset_bottom = -16.0
+	_root.add_child(_bar)
+	var bar := _bar
 
 	_status_label = Label.new()
-	_status_label.custom_minimum_size = Vector2(110, 0)
 	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_status_label.add_theme_font_size_override("font_size", 18)
 	bar.add_child(_status_label)
 
 	_input = LineEdit.new()
-	_input.placeholder_text = "Fale com o Pimpolho... (Enter)"
+	_input.placeholder_text = "Fale com o Pimpolho..."
 	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_input.max_length = 1000
 	_input.text_submitted.connect(func(t): _submit(t))
@@ -287,7 +324,10 @@ func _build_ui() -> void:
 	bar.add_child(_input)
 
 	_send_button = Button.new()
-	_send_button.text = "Enviar"
+	_send_button.text = "➤"
+	_send_button.tooltip_text = "Enviar (Enter)"
+	_send_button.custom_minimum_size = Vector2(64, 0)
+	_send_button.focus_mode = Control.FOCUS_NONE
 	_send_button.pressed.connect(func(): _submit())
 	bar.add_child(_send_button)
 
@@ -299,24 +339,31 @@ func _build_ui() -> void:
 	bar.add_child(_mic_button)
 
 	_heard_label = Label.new()
-	_heard_label.position = Vector2(360, 640)
-	_heard_label.modulate = Color(0.8, 0.85, 1.0)
+	_heard_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_heard_label.offset_left = 16.0
+	_heard_label.offset_right = -16.0
+	_heard_label.offset_top = -120.0
+	_heard_label.offset_bottom = -84.0
+	_heard_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_heard_label.modulate = Color(0.85, 0.9, 1.0)
 	_heard_label.visible = false
-	add_child(_heard_label)
+	_root.add_child(_heard_label)
 
 	_bubble = _make_panel(Color(1, 1, 1, 0.95))
 	_bubble.custom_minimum_size = Vector2(120, 0)
 	_bubble.visible = false
 	_bubble_label = Label.new()
 	_bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_bubble_label.custom_minimum_size = Vector2(260, 0)
+	_bubble_label.custom_minimum_size = Vector2(320, 0)
 	_bubble_label.add_theme_color_override("font_color", Color(0.1, 0.1, 0.15))
 	_bubble.add_child(_bubble_label)
-	add_child(_bubble)
+	_root.add_child(_bubble)
 
 	_panel = _make_panel(Color(0.12, 0.13, 0.2, 0.95))
-	_panel.position = Vector2(860, 20)
-	_panel.custom_minimum_size = Vector2(400, 0)
+	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_panel.offset_left = 20.0
+	_panel.offset_right = -20.0
+	_panel.offset_top = 24.0
 	_panel.visible = false
 	var pbox := VBoxContainer.new()
 	_panel.add_child(pbox)
@@ -325,17 +372,19 @@ func _build_ui() -> void:
 	pbox.add_child(_panel_title)
 	_panel_text = Label.new()
 	_panel_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_panel_text.custom_minimum_size = Vector2(380, 0)
+	_panel_text.custom_minimum_size = Vector2(600, 0)
 	pbox.add_child(_panel_text)
 	var close := Button.new()
 	close.text = "Fechar"
 	close.pressed.connect(func(): _panel.visible = false)
 	pbox.add_child(close)
-	add_child(_panel)
+	_root.add_child(_panel)
 
 	_confirm = _make_panel(Color(0.25, 0.2, 0.08, 0.97))
-	_confirm.position = Vector2(440, 260)
-	_confirm.custom_minimum_size = Vector2(400, 0)
+	_confirm.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_confirm.offset_left = 40.0
+	_confirm.offset_right = -40.0
+	_confirm.offset_top = 320.0
 	_confirm.visible = false
 	var cbox := VBoxContainer.new()
 	_confirm.add_child(cbox)
@@ -344,7 +393,7 @@ func _build_ui() -> void:
 	cbox.add_child(_confirm_title)
 	_confirm_summary = Label.new()
 	_confirm_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_confirm_summary.custom_minimum_size = Vector2(380, 0)
+	_confirm_summary.custom_minimum_size = Vector2(560, 0)
 	cbox.add_child(_confirm_summary)
 	var buttons := HBoxContainer.new()
 	cbox.add_child(buttons)
@@ -356,7 +405,7 @@ func _build_ui() -> void:
 	no.text = "Não"
 	no.pressed.connect(_answer_confirm.bind(false))
 	buttons.add_child(no)
-	add_child(_confirm)
+	_root.add_child(_confirm)
 
 func _make_panel(color: Color) -> PanelContainer:
 	var panel := PanelContainer.new()
