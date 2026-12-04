@@ -77,16 +77,24 @@ app.Logger.LogInformation("Pimpolho Core {Version} — cérebro: {Brain}",
 
 app.Run();
 
-/// <summary>Escolhe o cérebro: Claude se houver credencial (ou se pedido), senão offline.</summary>
+/// <summary>Escolhe o cérebro: API do Claude, assinatura (Claude Code) ou offline.</summary>
 public static class BrainSelection
 {
     public static IBrainFactory Choose(IServiceProvider sp, PimpolhoOptions options)
     {
         var mode = options.Brain.ToLowerInvariant();
         var offline = sp.GetRequiredService<OfflineBrainFactory>();
-        if (mode == "offline" || options.DailyBudgetUsd <= 0)
+        if (mode == "offline")
             return offline;
-        if (mode == "auto" && !HasCredentials())
+        if (mode == "assinatura" || (mode == "auto" && !HasApiCredentials() && HasSubscriptionToken()))
+            return new SubscriptionBrainFactory(
+                sp.GetRequiredService<ICommandRunner>(),
+                sp.GetRequiredService<ToolExecutor>(),
+                options,
+                sp.GetRequiredService<ILoggerFactory>());
+        if (options.DailyBudgetUsd <= 0)
+            return offline;
+        if (mode == "auto" && !HasApiCredentials())
             return offline;
 
         return new ClaudeBrainFactory(
@@ -98,8 +106,12 @@ public static class BrainSelection
             sp.GetRequiredService<ILoggerFactory>());
     }
 
+    /// <summary>Token de `claude setup-token` (assinatura Pro/Max).</summary>
+    private static bool HasSubscriptionToken() =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN"));
+
     /// <summary>Chave em variável de ambiente, ou um login feito com `ant auth login`.</summary>
-    private static bool HasCredentials()
+    private static bool HasApiCredentials()
     {
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")) ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN")) ||

@@ -6,7 +6,10 @@ namespace Pimpolho.Core;
 /// </summary>
 public sealed class PimpolhoOptions
 {
-    /// <summary>"auto" (Claude se houver credencial, senão offline), "claude" ou "offline".</summary>
+    /// <summary>
+    /// "auto", "claude" (API paga), "assinatura" (Claude Code com a sua assinatura Pro/Max) ou "offline".
+    /// auto: API se houver chave; senão assinatura se houver CLAUDE_CODE_OAUTH_TOKEN; senão offline.
+    /// </summary>
     public string Brain { get; set; } = "auto";
 
     public string Model { get; set; } = "claude-opus-5-5";
@@ -30,4 +33,12 @@ public sealed class PimpolhoOptions
 
     /// <summary>Pasta onde ficam gasto diário e fila de projetos.</summary>
     public string DataDir { get; set; } = "data";
+
+    /// <summary>Modo assinatura: o programa do Claude Code.</summary>
+    public string ClaudeCommand { get; set; } = "claude";
+
+    /// <summary>Modo assinatura: modelo (opus, sonnet, haiku ou nome completo). Vazio = padrão do seu plano.</summary>
+    public string SubscriptionModel { get; set; } = "";
+
+    public int SubscriptionTimeoutSeconds { get; set; } = 90;
 }

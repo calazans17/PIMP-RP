@@ -45,3 +45,21 @@ jobs:
       - name: Testes do Core (C#) — sem chamar a API de verdade
         working-directory: pimpolho-core
         run: dotnet test --nologo
+
+  core-docker:
+    # A imagem que vai pra nuvem (render.yaml): compila, sobe e responde no /health.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build da imagem do Core
+        run: docker build -t pimpolho-core pimpolho-core
+
+      - name: Sobe e checa /health (modo assinatura, sem token de verdade)
+        run: |
+          docker run -d --name core -p 8080:8080 -e PORT=8080 -e PIMPOLHO__BRAIN=assinatura -e SPEECH__ENABLED=false pimpolho-core
+          for i in $(seq 1 30); do curl -sf localhost:8080/health && break; sleep 2; done
+          curl -sf localhost:8080/health | grep -q '"brain":"assinatura"'
+          docker exec core claude --version
+          docker logs core | tail -20

@@ -159,15 +159,37 @@ código com **git de verdade** (um "GitHub" numa pasta) e scripts no lugar do
 Claude Code e do gh. Rodam no
 GitHub Actions a cada push.
 
+## Cérebro pela assinatura (sem pagar API)
+
+Com `Brain` = `assinatura` (ou `auto` sem chave da API e com
+`CLAUDE_CODE_OAUTH_TOKEN` definido), cada mensagem roda o **Claude Code
+oficial** (`claude -p`) logado na **sua** assinatura Pro/Max: não tem cobrança
+extra, usa os mesmos limites de uso do seu plano. Só pra uso pessoal seu (é a
+regra da Anthropic: assinatura não pode virar serviço pra outras pessoas).
+
+1. Num computador com o Claude Code (`npm i -g @anthropic-ai/claude-code`, ou
+   no Windows sem admin: `irm https://claude.ai/install.ps1 | iex` no PowerShell),
+   rode `claude setup-token` e faça login no navegador. Ele mostra um token que
+   vale 1 ano. Guarde como senha: quem tiver ele usa sua assinatura.
+2. Defina `CLAUDE_CODE_OAUTH_TOKEN` com esse token (no PC: `set ...`; na nuvem:
+   no painel do Render, ver abaixo).
+
+Opções (seção `Pimpolho`): `SubscriptionModel` (`opus`, `sonnet`, `haiku`;
+vazio = padrão do seu plano), `ClaudeCommand`, `SubscriptionTimeoutSeconds`.
+Nesse modo ele conversa, mostra emoção, anda e faz ações; pedidos de projeto
+(agente de código) só pelo modo API.
+
 ## Rodar na nuvem (sem PC ligado)
 
 O `render.yaml` na raiz sobe o Core no [Render](https://render.com) (plano
 grátis), a partir do `Dockerfile` desta pasta:
 
 1. Entre no Render com a conta do GitHub > **New > Blueprint** > escolha este
-   repositório > cole a `ANTHROPIC_API_KEY` quando pedir > **Apply**.
+   repositório > cole o `CLAUDE_CODE_OAUTH_TOKEN` quando pedir > **Apply**.
+   (Pra usar a API paga em vez da assinatura: em Environment, troque
+   `PIMPOLHO__BRAIN` pra `claude` e adicione `ANTHROPIC_API_KEY`.)
 2. Quando terminar, abra `https://pimpolho-core-XXXX.onrender.com/health`
-   (o endereço aparece no painel): tem que mostrar `"brain":"claude"`.
+   (o endereço aparece no painel): tem que mostrar `"brain":"assinatura"`.
 3. Em **Environment**, copie o valor de `PIMPOLHO__TOKEN` (a senha gerada).
 4. No app: `/core wss://pimpolho-core-XXXX.onrender.com/ws SENHA`
    (note o **wss**, com "s": na nuvem é conexão segura).
@@ -175,5 +197,4 @@ grátis), a partir do `Dockerfile` desta pasta:
 Plano grátis: dorme depois de ~15 min sem ninguém conectado e leva ~1 min pra
 acordar; o disco não é guardado, então o histórico da conversa, o gasto do dia
 e o modelo de voz zeram quando ele reinicia (o modelo é baixado de novo, uns
-150 MB). Se ele reiniciar sozinho ao usar a voz (pouca memória no grátis), ponha
-`Speech__Model` = `tiny` no Environment.
+75 MB no `tiny`, que o render.yaml já usa por causa da pouca memória do grátis).

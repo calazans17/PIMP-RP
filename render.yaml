@@ -1,6 +1,7 @@
 # Core do Pimpolho na nuvem (Render, plano grátis). No site do Render:
-# New > Blueprint > escolher este repositório. Ele pede a ANTHROPIC_API_KEY
-# e gera sozinho a senha (PIMPOLHO__TOKEN) que o app usa no /core.
+# New > Blueprint > escolher este repositório. Ele pede o CLAUDE_CODE_OAUTH_TOKEN
+# (da sua assinatura, gerado com `claude setup-token`) e gera sozinho a senha
+# (PIMPOLHO__TOKEN) que o app usa no /core. Detalhes: pimpolho-core/README.md.
 services:
   - type: web
     name: pimpolho-core
@@ -16,9 +17,11 @@ services:
       paths:
         - pimpolho-core/**
     envVars:
-      - key: ANTHROPIC_API_KEY
-        sync: false            # você cola a chave no painel; não fica no repo
+      - key: CLAUDE_CODE_OAUTH_TOKEN
+        sync: false            # você cola no painel; não fica no repositório
       - key: PIMPOLHO__TOKEN
         generateValue: true    # senha aleatória; copie do painel pro /core do app
-      - key: PIMPOLHO__DAILYBUDGETUSD
-        value: "1.0"
+      - key: PIMPOLHO__BRAIN
+        value: assinatura
+      - key: SPEECH__MODEL
+        value: tiny            # modelo de voz leve: o plano grátis tem pouca memória
