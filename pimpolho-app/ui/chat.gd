@@ -45,7 +45,13 @@ var _heard_id := 0
 var _talking := false
 var _talk_id := 0
 var _root: Control
-var _bar: HBoxContainer
+var _bar: PanelContainer
+var _mic_icon: Control
+var _status_dot: Label
+
+const ACCENT := Color(0.56, 0.44, 0.98)
+const MIC_COLOR := Color(0.22, 0.68, 0.62)
+const REC_COLOR := Color(0.9, 0.3, 0.36)
 
 func _ready() -> void:
 	layer = 5
@@ -87,10 +93,10 @@ func _follow_keyboard() -> void:
 	var window_h := DisplayServer.window_get_size().y
 	if keyboard > 0 and window_h > 0:
 		lift = keyboard * get_viewport().get_visible_rect().size.y / window_h
-	_bar.offset_top = -76.0 - lift
-	_bar.offset_bottom = -16.0 - lift
-	_heard_label.offset_top = -120.0 - lift
-	_heard_label.offset_bottom = -84.0 - lift
+	_bar.offset_top = -100.0 - lift
+	_bar.offset_bottom = -20.0 - lift
+	_heard_label.offset_top = -150.0 - lift
+	_heard_label.offset_bottom = -108.0 - lift
 
 # --- voz ---------------------------------------------------------------------
 
@@ -113,7 +119,7 @@ func start_talking() -> void:
 		voice.stop()
 	_talking = true
 	_talk_id += 1
-	_mic_button.text = "⏹ Enviar"
+	_set_mic_recording(true)
 	if state_machine.current_state == PimpolhoState.State.IDLE:
 		state_machine.change_state(PimpolhoState.State.LISTENING)
 	voice_recorder.start_recording()
@@ -132,7 +138,7 @@ func _on_mic_pressed() -> void:
 func stop_talking() -> void:
 	if not _talking:
 		return
-	_mic_button.text = "🎙 Falar"
+	_set_mic_recording(false)
 	voice_recorder.stop_recording()  # -> recording_finished -> _on_recording_finished (na hora)
 	if _talking:
 		# Nada chegou: microfone sem permissão ou bus de gravação quebrado.
@@ -227,12 +233,12 @@ func _on_action(name: String, args: Dictionary) -> void:
 func _on_connection_changed(connected: bool, brain_name: String) -> void:
 	if connected:
 		var stt := brain_client.stt_status
-		_status_label.text = "● %s" % brain_name
+		_status_label.text = brain_name
 		_status_label.tooltip_text = "Voz: %s" % (stt if stt != "" else "?")
-		_status_label.modulate = Color(0.55, 0.95, 0.6)
+		_status_dot.add_theme_color_override("font_color", Color(0.45, 0.95, 0.55))
 	else:
-		_status_label.text = "○ sem Core"
-		_status_label.modulate = Color(0.75, 0.75, 0.8)
+		_status_label.text = "sem Core"
+		_status_dot.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
 
 func _on_confirm_requested(request_id: String, title: String, summary: String) -> void:
 	_confirm_id = request_id
@@ -300,52 +306,90 @@ func _build_ui() -> void:
 	_root.theme = theme
 	add_child(_root)
 
-	_bar = HBoxContainer.new()
-	_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_bar.offset_left = 12.0
-	_bar.offset_right = -12.0
-	_bar.offset_top = -76.0
-	_bar.offset_bottom = -16.0
-	_root.add_child(_bar)
-	var bar := _bar
-
+	# Selo de conexão no canto de cima ("● assinatura" / "● sem Core").
+	var chip := _make_panel(Color(0.08, 0.09, 0.15, 0.75))
+	(chip.get_theme_stylebox("panel") as StyleBoxFlat).set_corner_radius_all(18)
+	(chip.get_theme_stylebox("panel") as StyleBoxFlat).set_content_margin_all(8)
+	chip.position = Vector2(16, 16)
+	var chip_row := HBoxContainer.new()
+	chip_row.add_theme_constant_override("separation", 6)
+	chip.add_child(chip_row)
+	_status_dot = Label.new()
+	_status_dot.text = "●"
+	_status_dot.add_theme_font_size_override("font_size", 16)
+	chip_row.add_child(_status_dot)
 	_status_label = Label.new()
-	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 18)
-	bar.add_child(_status_label)
+	_status_label.add_theme_color_override("font_color", Color(0.88, 0.9, 1.0))
+	chip_row.add_child(_status_label)
+	_root.add_child(chip)
+
+	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
+	_bar = PanelContainer.new()
+	var bar_style := StyleBoxFlat.new()
+	bar_style.bg_color = Color(0.08, 0.09, 0.15, 0.9)
+	bar_style.set_corner_radius_all(40)
+	bar_style.set_content_margin_all(10)
+	bar_style.border_color = Color(1, 1, 1, 0.08)
+	bar_style.set_border_width_all(1)
+	bar_style.shadow_color = Color(0, 0, 0, 0.35)
+	bar_style.shadow_size = 10
+	_bar.add_theme_stylebox_override("panel", bar_style)
+	_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_bar.offset_left = 16.0
+	_bar.offset_right = -16.0
+	_bar.offset_top = -100.0
+	_bar.offset_bottom = -20.0
+	_root.add_child(_bar)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+	_bar.add_child(bar)
 
 	_input = LineEdit.new()
 	_input.placeholder_text = "Fale com o Pimpolho..."
 	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_input.max_length = 1000
+	var field := StyleBoxFlat.new()
+	field.bg_color = Color(1, 1, 1, 0.07)
+	field.set_corner_radius_all(30)
+	field.content_margin_left = 20
+	field.content_margin_right = 20
+	field.content_margin_top = 8
+	field.content_margin_bottom = 8
+	var field_focus := field.duplicate() as StyleBoxFlat
+	field_focus.border_color = ACCENT
+	field_focus.set_border_width_all(2)
+	_input.add_theme_stylebox_override("normal", field)
+	_input.add_theme_stylebox_override("focus", field_focus)
+	_input.add_theme_color_override("font_color", Color(0.95, 0.96, 1.0))
+	_input.add_theme_color_override("font_placeholder_color", Color(0.62, 0.64, 0.75))
+	_input.add_theme_color_override("caret_color", ACCENT)
 	_input.text_submitted.connect(func(t): _submit(t))
 	_input.focus_entered.connect(_on_input_focus.bind(true))
 	_input.focus_exited.connect(_on_input_focus.bind(false))
 	bar.add_child(_input)
 
-	_send_button = Button.new()
-	_send_button.text = "➤"
+	_send_button = _round_button(ACCENT, "send")
 	_send_button.tooltip_text = "Enviar (Enter)"
-	_send_button.custom_minimum_size = Vector2(64, 0)
-	_send_button.focus_mode = Control.FOCUS_NONE
 	_send_button.pressed.connect(func(): _submit())
 	bar.add_child(_send_button)
 
-	_mic_button = Button.new()
-	_mic_button.text = "🎙 Falar"
+	_mic_button = _round_button(MIC_COLOR, "mic")
+	_mic_icon = _mic_button.get_child(0) as Control
 	_mic_button.tooltip_text = "Toque pra falar, toque de novo pra mandar (ou segure Espaço)"
-	_mic_button.focus_mode = Control.FOCUS_NONE
 	_mic_button.pressed.connect(_on_mic_pressed)
 	bar.add_child(_mic_button)
 
 	_heard_label = Label.new()
 	_heard_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_heard_label.offset_left = 16.0
-	_heard_label.offset_right = -16.0
-	_heard_label.offset_top = -120.0
-	_heard_label.offset_bottom = -84.0
+	_heard_label.offset_left = 28.0
+	_heard_label.offset_right = -28.0
+	_heard_label.offset_top = -150.0
+	_heard_label.offset_bottom = -108.0
 	_heard_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_heard_label.modulate = Color(0.85, 0.9, 1.0)
+	_heard_label.add_theme_color_override("font_color", Color(0.9, 0.92, 1.0))
+	_heard_label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.1))
+	_heard_label.add_theme_constant_override("outline_size", 6)
 	_heard_label.visible = false
 	_root.add_child(_heard_label)
 
@@ -363,7 +407,7 @@ func _build_ui() -> void:
 	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_panel.offset_left = 20.0
 	_panel.offset_right = -20.0
-	_panel.offset_top = 24.0
+	_panel.offset_top = 72.0
 	_panel.visible = false
 	var pbox := VBoxContainer.new()
 	_panel.add_child(pbox)
@@ -406,6 +450,51 @@ func _build_ui() -> void:
 	no.pressed.connect(_answer_confirm.bind(false))
 	buttons.add_child(no)
 	_root.add_child(_confirm)
+
+## Botão redondo com ícone desenhado em código (emoji nem sempre existe na
+## fonte do celular, e assim o ícone fica nítido em qualquer tela).
+func _round_button(color: Color, icon: String) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(60, 60)
+	button.focus_mode = Control.FOCUS_NONE
+	_paint_round(button, color)
+	var drawer := Control.new()
+	drawer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	drawer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drawer.set_meta("icon", icon)
+	drawer.draw.connect(func(): _draw_icon(drawer))
+	button.add_child(drawer)
+	return button
+
+func _paint_round(button: Button, color: Color) -> void:
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = color.lightened(0.12) if state == "hover" else color.darkened(0.15) if state == "pressed" else color
+		style.set_corner_radius_all(30)
+		button.add_theme_stylebox_override(state, style)
+
+func _draw_icon(c: Control) -> void:
+	var m := c.size / 2.0
+	var white := Color(1, 1, 1)
+	match c.get_meta("icon"):
+		"send":
+			c.draw_colored_polygon(PackedVector2Array([
+				m + Vector2(-10, -12), m + Vector2(13, 0), m + Vector2(-10, 12), m + Vector2(-5, 0)]), white)
+		"mic":
+			c.draw_rect(Rect2(m + Vector2(-6, -13), Vector2(12, 14)), white)
+			c.draw_circle(m + Vector2(0, -13), 6, white)
+			c.draw_circle(m + Vector2(0, 1), 6, white)
+			c.draw_arc(m + Vector2(0, -2), 11, 0.0, PI, 16, white, 3.0, true)
+			c.draw_line(m + Vector2(0, 9), m + Vector2(0, 15), white, 3.0)
+			c.draw_line(m + Vector2(-7, 15), m + Vector2(7, 15), white, 3.0)
+		"stop":
+			c.draw_rect(Rect2(m - Vector2(9, 9), Vector2(18, 18)), white)
+
+## Gravando: botão vermelho com quadrado (parar e mandar). Parado: microfone.
+func _set_mic_recording(recording: bool) -> void:
+	_paint_round(_mic_button, REC_COLOR if recording else MIC_COLOR)
+	_mic_icon.set_meta("icon", "stop" if recording else "mic")
+	_mic_icon.queue_redraw()
 
 func _make_panel(color: Color) -> PanelContainer:
 	var panel := PanelContainer.new()
