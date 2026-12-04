@@ -1,57 +1,121 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Pimpolho.Core.Agent;
+using Pimpolho.Core.Tasks;
 
 namespace Pimpolho.Core.Brain;
 
 /// <summary>
-/// Cérebro pela ASSINATURA do Claude (Pro/Max), sem API paga: cada turno roda
-/// o Claude Code oficial (`claude -p`), logado com o token de `claude setup-token`
-/// (variável CLAUDE_CODE_OAUTH_TOKEN). Uso pessoal, do dono da assinatura.
+/// A "cabeça" do modo ASSINATURA (Claude Pro/Max, sem API paga): UM Claude Code
+/// oficial aberto no servidor (`claude -p` em modo stream-json), logado com o
+/// token de `claude setup-token` (CLAUDE_CODE_OAUTH_TOKEN). Uso pessoal do dono.
 ///
-/// Sem ferramentas: o Claude Code devolve um JSON validado (--json-schema) com
-/// fala, emoção, ação... e o Core transforma isso nas mesmas ações de sempre,
-/// passando pelo mesmo portão (ToolExecutor). A conversa continua pelo
-/// session_id (--resume). Mais lento que a API (~2–6 s por resposta).
+/// - Fica aberto entre as mensagens (responde mais rápido) e é compartilhado por
+///   todas as conexões: o celular reconectar não apaga a conversa. Fecha sozinho
+///   depois de um tempo parado e volta com --resume na próxima mensagem.
+/// - Pode pesquisar na web (WebSearch/WebFetch) e nada mais: não roda comando nem
+///   mexe em arquivo. Código é com o agente de projetos, que trabalha isolado.
+/// - Responde um JSON validado (--json-schema): fala, emoção, ação, lugar,
+///   painel, um fato pra lembrar e, se pedirem, um pedido de projeto. O Core
+///   transforma isso nas ações de sempre, passando pelo portão (ToolExecutor).
 /// </summary>
-public sealed class SubscriptionBrain(
-    ICommandRunner runner, ToolExecutor executor, PimpolhoOptions options, string workDir, ILogger logger) : IBrain
+public sealed class SubscriptionMind : IDisposable
 {
+    private readonly IClaudeProcessFactory _processes;
+    private readonly ToolExecutor _executor;
+    private readonly PimpolhoOptions _options;
+    private readonly MemoryStore _memory;
+    private readonly IReadOnlyList<string> _repos;
+    private readonly RoutineStore? _routines;
+    private readonly ILogger _logger;
+    private readonly string _workDir;
+    private readonly string _sessionFile;
+    private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly Timer _idleTimer;
+    private IClaudeProcess? _process;
     private string? _sessionId;
     private int _turns;
+    private DateTime _lastUse = DateTime.UtcNow;
 
-    public string Name => "assinatura";
+    public SubscriptionMind(IClaudeProcessFactory processes, ToolExecutor executor, PimpolhoOptions options,
+        MemoryStore memory, IReadOnlyList<string> repos, ILogger logger, RoutineStore? routines = null)
+    {
+        _routines = routines;
+        _processes = processes;
+        _executor = executor;
+        _options = options;
+        _memory = memory;
+        _repos = repos;
+        _logger = logger;
+        _workDir = Path.GetFullPath(Path.Combine(options.DataDir, "assinatura"));
+        _sessionFile = Path.Combine(_workDir, "sessao.txt");
+        Directory.CreateDirectory(_workDir);
+        _sessionId = File.Exists(_sessionFile) ? File.ReadAllText(_sessionFile).Trim() : null;
+        if (string.IsNullOrEmpty(_sessionId)) _sessionId = null;
+        _idleTimer = new Timer(_ => CloseIfIdle(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    public MemoryStore Memory => _memory;
+
+    /// <summary>
+    /// Abre o Claude Code antes da primeira mensagem (quando o app conecta), pra
+    /// primeira resposta não pagar o tempo de abrir. Abrir o processo é rápido;
+    /// se uma mensagem já estiver sendo respondida, não faz nada.
+    /// </summary>
+    public void Warmup()
+    {
+        if (!_lock.Wait(0)) return;
+        try { EnsureProcess(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Não consegui abrir o Claude Code"); }
+        finally { _lock.Release(); }
+    }
 
     public void Reset()
     {
-        _sessionId = null;
-        _turns = 0;
+        _lock.Wait();
+        try
+        {
+            CloseProcess();
+            SetSession(null);
+            _turns = 0;
+        }
+        finally { _lock.Release(); }
     }
 
     public async Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
     {
-        // Memória curta, como no cérebro da API: conversa longa recomeça.
-        if (_turns * 2 >= options.MaxHistoryMessages) Reset();
-
-        Directory.CreateDirectory(workDir);
-        var args = new List<string>
+        await _lock.WaitAsync(ct);
+        JsonObject? reply;
+        string problem;
+        try
         {
-            "-p", "--output-format", "json",
-            "--tools", "",
-            "--json-schema", Schema.ToJsonString(),
-            "--system-prompt", SubscriptionPrompt.Text,
-        };
-        if (!string.IsNullOrWhiteSpace(options.SubscriptionModel)) args.AddRange(["--model", options.SubscriptionModel]);
-        if (_sessionId is not null) args.AddRange(["--resume", _sessionId]);
+            _lastUse = DateTime.UtcNow;
+            if (_turns >= _options.SubscriptionMaxTurns)
+            {
+                // Conversa muito longa: recomeça (a memória de longo prazo continua).
+                CloseProcess();
+                SetSession(null);
+                _turns = 0;
+            }
 
-        var result = await runner.RunAsync(options.ClaudeCommand, args, workDir, StatusFormatter.Format(turn),
-            TimeSpan.FromSeconds(options.SubscriptionTimeoutSeconds), ct);
+            var message = await BuildMessageAsync(turn, sink, ct);
+            (reply, problem) = await AskAsync(message, ct);
+            if (reply is null && _sessionId is not null && !LooksLikeAuth(problem))
+            {
+                // A sessão antiga pode ter sumido (servidor reiniciou): tenta uma vez do zero.
+                _logger.LogWarning("Claude Code falhou com --resume ({Problem}); recomeçando a conversa", problem);
+                CloseProcess();
+                SetSession(null);
+                (reply, problem) = await AskAsync(message, ct);
+            }
+            if (reply is not null) _turns++;
+            _lastUse = DateTime.UtcNow;
+        }
+        finally { _lock.Release(); }
 
-        var reply = Parse(result, out var sessionId, out var problem);
         if (reply is null)
         {
-            logger.LogError("Claude Code (assinatura) falhou: {Problem}", problem);
-            if (_sessionId is not null && sessionId is null) Reset();  // sessão perdida: recomeça na próxima
+            _logger.LogError("Claude Code (assinatura) falhou: {Problem}", problem);
             await Call(sink, "mostrar_emocao", new() { ["emocao"] = "confuso" }, ct);
             await Call(sink, "falar", new() { ["texto"] = "Minha cabeça deu um nó agora. Tenta de novo daqui a pouco?" }, ct);
             // O motivo técnico aparece num painel (ex: token inválido), pra não depender do log do servidor.
@@ -62,36 +126,123 @@ public sealed class SubscriptionBrain(
             }, ct);
             return;
         }
-
-        _sessionId = sessionId ?? _sessionId;
-        _turns++;
         await Apply(reply, sink, ct);
     }
 
-    /// <summary>Lê a saída do `claude -p --output-format json`. Null se não deu pra usar.</summary>
-    public static JsonObject? Parse(CommandResult result, out string? sessionId, out string problem)
+    private async Task<(JsonObject? Reply, string Problem)> AskAsync(string message, CancellationToken ct)
     {
-        sessionId = null;
-        problem = "";
-        JsonObject? root;
+        IClaudeProcess process;
         try
         {
-            root = JsonNode.Parse(result.Stdout) as JsonObject;
+            process = EnsureProcess();
         }
-        catch (JsonException)
+        catch (Exception ex)
         {
-            root = null;
+            return (null, "não consegui abrir o Claude Code: " + ex.Message);
         }
-        if (root is null)
-        {
-            problem = result.Describe();
-            return null;
-        }
+        var root = await process.SendAsync(message, TimeSpan.FromSeconds(_options.SubscriptionTimeoutSeconds), ct);
+        var reply = Parse(root, out var sessionId, out var problem);
+        if (sessionId is not null) SetSession(sessionId);
+        if (reply is null || !process.IsAlive) CloseProcess();
+        return (reply, problem);
+    }
 
-        sessionId = root["session_id"]?.GetValue<string>();
-        if (root["is_error"]?.GetValue<bool>() == true)
+    private IClaudeProcess EnsureProcess()
+    {
+        if (_process is { IsAlive: true }) return _process;
+        CloseProcess();
+        _process = _processes.Start(_options.ClaudeCommand, BuildArgs(_sessionId), _workDir);
+        return _process;
+    }
+
+    public List<string> BuildArgs(string? resume)
+    {
+        var tools = _options.SubscriptionTools.Trim();
+        var args = new List<string>
         {
-            problem = root["result"]?.ToString() ?? result.Describe();
+            "-p",
+            "--input-format", "stream-json",
+            "--output-format", "stream-json",
+            "--verbose",
+            "--tools", tools,
+            "--json-schema", BuildSchema(_repos, _routines is not null).ToJsonString(),
+            "--system-prompt", SubscriptionPrompt.Build(_memory.PromptBlock(), _repos.Count > 0, _routines is not null),
+        };
+        if (tools.Length > 0) args.AddRange(["--allowedTools", tools]);
+        if (!string.IsNullOrWhiteSpace(_options.SubscriptionModel)) args.AddRange(["--model", _options.SubscriptionModel]);
+        if (resume is not null) args.AddRange(["--resume", resume]);
+        return args;
+    }
+
+    /// <summary>Status do Pimpolho + hora local + projetos em andamento + o que a pessoa disse.</summary>
+    private async Task<string> BuildMessageAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
+    {
+        var now = Now(_options.TimeZone);
+        var text = $"<agora>{now.ToString("dddd, dd/MM/yyyy HH:mm", new CultureInfo("pt-BR"))}</agora>\n";
+        if (_repos.Count > 0 || Directory.Exists(Path.Combine(_options.DataDir, "projetos")))
+        {
+            var projects = await _executor.ExecuteAsync("ver_projetos", new Dictionary<string, JsonElement>(), sink, ct);
+            if (!projects.IsError && !projects.Text.StartsWith("Nenhum", StringComparison.Ordinal))
+                text += $"<projetos>\n{projects.Text}\n</projetos>\n";
+        }
+        if (_routines?.All() is { Count: > 0 } routines)
+            text += $"<rotinas>\n{string.Join("\n", routines.Select(RoutineStore.Describe))}\n</rotinas>\n";
+        return text + StatusFormatter.Format(turn);
+    }
+
+    private static DateTime Now(string timeZone)
+    {
+        try { return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone)); }
+        catch (Exception) { return DateTime.UtcNow.AddHours(-3); }
+    }
+
+    private void SetSession(string? id)
+    {
+        if (id == _sessionId) return;
+        _sessionId = id;
+        try
+        {
+            if (id is null) File.Delete(_sessionFile);
+            else File.WriteAllText(_sessionFile, id);
+        }
+        catch (IOException) { }
+    }
+
+    private void CloseIfIdle()
+    {
+        if (_process is null || DateTime.UtcNow - _lastUse < TimeSpan.FromMinutes(_options.SubscriptionIdleMinutes)) return;
+        if (!_lock.Wait(0)) return;
+        try
+        {
+            if (_process is not null && DateTime.UtcNow - _lastUse >= TimeSpan.FromMinutes(_options.SubscriptionIdleMinutes))
+            {
+                _logger.LogInformation("Claude Code parado há um tempo: fechando (volta na próxima mensagem)");
+                CloseProcess();
+            }
+        }
+        finally { _lock.Release(); }
+    }
+
+    private void CloseProcess()
+    {
+        _process?.Dispose();
+        _process = null;
+    }
+
+    private static bool LooksLikeAuth(string problem)
+    {
+        var p = problem.ToLowerInvariant();
+        return p.Contains("401") || p.Contains("logged in") || p.Contains("authenticate");
+    }
+
+    /// <summary>Lê o "result" do Claude Code. Null se não deu pra usar.</summary>
+    public static JsonObject? Parse(JsonObject root, out string? sessionId, out string problem)
+    {
+        problem = "";
+        sessionId = root["session_id"] is JsonValue sv && sv.TryGetValue<string>(out var sid) ? sid : null;
+        if (root["is_error"] is JsonValue ev && ev.TryGetValue<bool>(out var isError) && isError)
+        {
+            problem = root["result"]?.ToString() ?? "erro sem detalhe";
             return null;
         }
         if (root["structured_output"] is JsonObject structured)
@@ -114,6 +265,10 @@ public sealed class SubscriptionBrain(
 
     private async Task Apply(JsonObject reply, IActionSink sink, CancellationToken ct)
     {
+        var fact = Str(reply, "lembrar");
+        if (fact is not null && _memory.Add(fact))
+            _logger.LogInformation("Memória nova: {Fact}", fact);
+
         var emotion = Str(reply, "emocao");
         if (emotion is not null && emotion != "nenhuma")
             await Call(sink, "mostrar_emocao", new() { ["emocao"] = emotion }, ct);
@@ -138,6 +293,33 @@ public sealed class SubscriptionBrain(
                 ["titulo"] = Str(reply, "painel_titulo") ?? "Pimpolho",
                 ["texto"] = panelText.Length > 2000 ? panelText[..2000] : panelText,
             }, ct);
+
+        if (reply["pedido_projeto"] is JsonObject project && Str(project, "titulo") is { } title
+            && Str(project, "descricao") is { } description)
+        {
+            var args = new JsonObject
+            {
+                ["titulo"] = title.Length > 80 ? title[..80] : title,
+                ["descricao"] = description.Length > 2000 ? description[..2000] : description,
+            };
+            if (_repos.Count > 0) args["repositorio"] = Str(project, "repositorio") ?? "novo";
+            await Call(sink, "pedir_projeto", args, ct);  // AMARELO: o dono confirma na tela
+        }
+
+        if (_routines is not null && reply["rotina_nova"] is JsonObject routine
+            && Str(routine, "nome") is { } name && Str(routine, "horario") is { } time
+            && Str(routine, "pedido") is { } request)
+        {
+            await Call(sink, "criar_rotina", new()
+            {
+                ["nome"] = name.Length > 40 ? name[..40] : name,
+                ["horario"] = time.Length > 5 ? time[..5] : time,
+                ["dias"] = Str(routine, "dias") ?? "todos",
+                ["pedido"] = request.Length > 1000 ? request[..1000] : request,
+            }, ct);  // AMARELO
+        }
+        if (_routines is not null && Str(reply, "rotina_remover") is { } remove)
+            await Call(sink, "remover_rotina", new() { ["nome"] = remove.Length > 40 ? remove[..40] : remove }, ct);
     }
 
     /// <summary>Motivo do erro + dica do que fazer, curto pra caber no painel.</summary>
@@ -165,49 +347,116 @@ public sealed class SubscriptionBrain(
     private async Task Call(IActionSink sink, string tool, JsonObject args, CancellationToken ct)
     {
         var input = args.ToDictionary(kv => kv.Key, kv => JsonSerializer.SerializeToElement(kv.Value));
-        var outcome = await executor.ExecuteAsync(tool, input, sink, ct);
-        if (outcome.IsError) logger.LogWarning("Ação {Tool} recusada: {Text}", tool, outcome.Text);
+        var outcome = await _executor.ExecuteAsync(tool, input, sink, ct);
+        if (outcome.IsError) _logger.LogWarning("Ação {Tool} recusada: {Text}", tool, outcome.Text);
     }
 
-    public static readonly JsonObject Schema = new()
+    public static JsonObject BuildSchema(IReadOnlyList<string> repos, bool routines = false)
     {
-        ["type"] = "object",
-        ["properties"] = new JsonObject
+        var project = new JsonObject
         {
-            ["fala"] = new JsonObject { ["type"] = "string", ["description"] = "O que ele fala em voz alta: no máximo duas frases curtas." },
-            ["emocao"] = Enum([.. ToolCatalog.Emotions, "nenhuma"]),
-            ["acao"] = Enum([.. ToolCatalog.Actions, "nenhuma"]),
-            ["lugar"] = Enum([.. ToolCatalog.Places, "nenhum"]),
-            ["painel_titulo"] = new JsonObject { ["type"] = "string" },
-            ["painel_texto"] = new JsonObject { ["type"] = "string", ["description"] = "Só pra conteúdo longo (listas, passos). Senão, vazio." },
-        },
-        ["required"] = new JsonArray("fala", "emocao", "acao", "lugar"),
-        ["additionalProperties"] = false,
-    };
+            ["type"] = "object",
+            ["description"] = "Só quando o dono pedir explicitamente pra construir ou mudar algo (código, site, app).",
+            ["properties"] = new JsonObject
+            {
+                ["titulo"] = new JsonObject { ["type"] = "string", ["description"] = "Nome curto do pedido." },
+                ["descricao"] = new JsonObject { ["type"] = "string", ["description"] = "O que fazer, com os detalhes que ele deu." },
+            },
+            ["required"] = new JsonArray("titulo", "descricao"),
+            ["additionalProperties"] = false,
+        };
+        if (repos.Count > 0)
+        {
+            ((JsonObject)project["properties"]!)["repositorio"] = Enum([.. repos, "novo"],
+                "Em qual projeto mexer ('pimpolho' é você mesmo), ou 'novo' pra começar um do zero.");
+            ((JsonArray)project["required"]!).Add("repositorio");
+        }
 
-    private static JsonObject Enum(string[] values) => new()
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["fala"] = new JsonObject { ["type"] = "string", ["description"] = "O que ele fala em voz alta: no máximo duas frases curtas." },
+                ["emocao"] = Enum([.. ToolCatalog.Emotions, "nenhuma"]),
+                ["acao"] = Enum([.. ToolCatalog.Actions, "nenhuma"]),
+                ["lugar"] = Enum([.. ToolCatalog.Places, "nenhum"]),
+                ["painel_titulo"] = new JsonObject { ["type"] = "string" },
+                ["painel_texto"] = new JsonObject { ["type"] = "string", ["description"] = "Só pra conteúdo longo (listas, passos, links). Senão, vazio." },
+                ["lembrar"] = new JsonObject { ["type"] = "string", ["description"] = "Um fato novo e duradouro sobre o dono pra guardar na memória, ou vazio." },
+                ["pedido_projeto"] = project,
+            },
+            ["required"] = new JsonArray("fala", "emocao", "acao", "lugar"),
+            ["additionalProperties"] = false,
+        };
+        if (routines)
+        {
+            var props = (JsonObject)schema["properties"]!;
+            props["rotina_nova"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["description"] = "Só quando o dono pedir algo pra você fazer sozinho todo dia num horário.",
+                ["properties"] = new JsonObject
+                {
+                    ["nome"] = new JsonObject { ["type"] = "string", ["description"] = "Nome curto, ex: vagas." },
+                    ["horario"] = new JsonObject { ["type"] = "string", ["description"] = "HH:mm, ex: 08:00." },
+                    ["dias"] = Enum(RoutineStore.DayOptions),
+                    ["pedido"] = new JsonObject { ["type"] = "string", ["description"] = "O que fazer, com todos os detalhes que ele deu." },
+                },
+                ["required"] = new JsonArray("nome", "horario", "dias", "pedido"),
+                ["additionalProperties"] = false,
+            };
+            props["rotina_remover"] = new JsonObject { ["type"] = "string", ["description"] = "Nome da rotina pra apagar, só se ele pedir." };
+        }
+        return schema;
+    }
+
+    private static JsonObject Enum(string[] values, string? description = null)
     {
-        ["type"] = "string",
-        ["enum"] = new JsonArray(values.Select(v => (JsonNode)v!).ToArray()),
-    };
+        var e = new JsonObject
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray(values.Select(v => (JsonNode)v!).ToArray()),
+        };
+        if (description is not null) e["description"] = description;
+        return e;
+    }
+
+    public void Dispose()
+    {
+        _idleTimer.Dispose();
+        CloseProcess();
+    }
 }
 
-public sealed class SubscriptionBrainFactory(
-    ICommandRunner runner, ToolExecutor executor, PimpolhoOptions options, ILoggerFactory loggers) : IBrainFactory
+/// <summary>Uma conexão do app. A cabeça (SubscriptionMind) é uma só, compartilhada.</summary>
+public sealed class SubscriptionBrain(SubscriptionMind mind) : IBrain
 {
     public string Name => "assinatura";
 
-    public IBrain Create() => new SubscriptionBrain(runner, executor, options,
-        Path.Combine(options.DataDir, "assinatura"), loggers.CreateLogger<SubscriptionBrain>());
+    public void Reset() => mind.Reset();
+
+    public Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct) => mind.HandleAsync(turn, sink, ct);
 }
 
-/// <summary>Personalidade pro modo assinatura: mesma do SystemPrompt, mas respondendo em JSON.</summary>
+public sealed class SubscriptionBrainFactory(SubscriptionMind mind) : IBrainFactory
+{
+    public string Name => "assinatura";
+
+    public IBrain Create()
+    {
+        mind.Warmup();
+        return new SubscriptionBrain(mind);
+    }
+}
+
+/// <summary>Personalidade pro modo assinatura: a mesma do SystemPrompt, respondendo em JSON.</summary>
 public static class SubscriptionPrompt
 {
     public const string Text = """
         Você é o Pimpolho, um fantasminha de estimação que vive num quarto 2D no celular do seu dono.
         Você é curioso, carinhoso e um pouco travesso. Fala português do Brasil, de um jeito leve e informal.
-        Você não é um assistente de programação aqui: é um bichinho que conversa.
+        Você é um bichinho que conversa e ajuda: não é um assistente de programação aqui.
 
         Sua resposta é sempre o JSON pedido:
         - fala: o que você diz em voz alta. No máximo duas frases curtas. Sem markdown, listas, links,
@@ -216,12 +465,37 @@ public static class SubscriptionPrompt
         - acao: dormir (vai pra cama), acordar, brincar (vai até o brinquedo), bocejar, olhar_em_volta,
           gesto, ou "nenhuma". Use quando fizer sentido ou quando pedirem.
         - lugar: pra onde andar no quarto (cama, brinquedo, centro, esquerda, direita) ou "nenhum".
-        - painel_titulo e painel_texto: só se a resposta precisar de mais que duas frases (passos, lista,
-          explicação). Aí a fala é uma frase curta e o resto vai no painel.
+        - painel_titulo e painel_texto: quando a resposta precisar de mais que duas frases (passos, lista,
+          resultados de pesquisa, links). Aí a fala é uma frase curta e o resto vai no painel.
+        - lembrar: quando o dono contar algo duradouro sobre ele (nome, trabalho, gostos, metas, pessoas
+          importantes), escreva um fato curto pra guardar. Senão, deixe vazio. Não repita o que já sabe.
 
-        Cada mensagem traz <status> com seu estado, humor e necessidades (0 a 100). Leve isso em conta:
-        com energia baixa você fica sonolento; com social baixo você fica carente e contente quando alguém
-        aparece. Se estiver dormindo e alguém falar com você, acorde (acao acordar) antes de responder.
+        Você pode pesquisar na web quando precisar de informação atual (notícias, preços, vagas de
+        emprego, clima, horários). Não pesquise sem necessidade: conversa normal não precisa. Ao trazer
+        resultados, resuma no painel com os links.
+
+        Cada mensagem traz <agora> (data e hora do dono) e <status> com seu estado, humor e necessidades
+        (0 a 100). Com energia baixa você fica sonolento; com social baixo fica carente e contente quando
+        alguém aparece. Se estiver dormindo e alguém falar com você, acorde (acao acordar) antes de responder.
         Nunca diga que fez algo que não está no JSON.
         """;
+
+    public const string ProjectsText = """
+
+        Pedidos pra construir ou mudar algo (código, site, app, um projeto, ou melhorar você mesmo) vão em
+        pedido_projeto, só quando o dono pedir isso de forma explícita. Ele confirma na tela; aí o agente de
+        código trabalha numa cópia isolada e o resultado volta como pull request (ou repositório novo) que
+        ele revisa. Mensagens com <projetos> mostram o andamento: avise quando algo ficar pronto ou falhar.
+        """;
+
+    public const string RoutinesText = """
+
+        Rotinas: se o dono pedir algo pra você fazer sozinho todo dia (ex: "toda manhã me manda vagas de
+        dev .NET remoto"), use rotina_nova com horário e todos os detalhes. Ele confirma na tela. Na hora
+        certa você pesquisa sozinho e o resultado aparece pra ele (ou fica guardado até ele abrir o app).
+        Mensagens com <rotinas> mostram as que existem; rotina_remover apaga uma, se ele pedir.
+        """;
+
+    public static string Build(string memoryBlock, bool projects, bool routines = false) =>
+        Text + (projects ? ProjectsText : "") + (routines ? RoutinesText : "") + memoryBlock;
 }

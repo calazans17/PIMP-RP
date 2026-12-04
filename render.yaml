@@ -23,5 +23,7 @@ services:
         generateValue: true    # senha aleatória; copie do painel pro /core do app
       - key: PIMPOLHO__BRAIN
         value: assinatura
+      - key: Agent__GitHubRepos__pimpolho
+        value: calazans17/PIMP-RP   # só vale se você também puser um GH_TOKEN
       - key: SPEECH__MODEL
         value: tiny            # modelo de voz leve: o plano grátis tem pouca memória

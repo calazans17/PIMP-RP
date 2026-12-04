@@ -174,10 +174,31 @@ regra da Anthropic: assinatura não pode virar serviço pra outras pessoas).
 2. Defina `CLAUDE_CODE_OAUTH_TOKEN` com esse token (no PC: `set ...`; na nuvem:
    no painel do Render, ver abaixo).
 
-Opções (seção `Pimpolho`): `SubscriptionModel` (`opus`, `sonnet`, `haiku`;
-vazio = padrão do seu plano), `ClaudeCommand`, `SubscriptionTimeoutSeconds`.
-Nesse modo ele conversa, mostra emoção, anda e faz ações; pedidos de projeto
-(agente de código) só pelo modo API.
+Como funciona: um Claude Code fica aberto por conexão (`--input-format
+stream-json`), então ele lembra da conversa sem reler tudo e responde em uns
+2 s. A sessão é salva (`--resume`) e volta depois de reiniciar.
+
+- **Modelo**: `SubscriptionModel` (padrão `sonnet`, rápido; `opus` pensa mais e demora).
+- **Web**: pesquisa e lê páginas quando precisa (`SubscriptionTools`, padrão
+  `WebSearch,WebFetch`); resultados longos vão pro painel com os links.
+- **Memória**: quando você conta algo duradouro ("trabalho com .NET", "meu
+  aniversário é..."), ele guarda em `{DataDir}/memoria.json` e lembra sempre.
+- **Projetos**: com o agente ligado (no servidor, basta um `GH_TOKEN`), "melhora
+  tal coisa em você" vira pull request no PIMP-RP (`Agent:GitHubRepos:pimpolho`)
+  e "cria um site pra X" vira repositório privado novo. Você confirma na tela.
+- **Rotinas**: "todo dia às 8h me manda vagas de dev .NET remoto" cria uma rotina
+  (`{DataDir}/rotinas.json`, até 10). Na hora ele pesquisa sozinho; o resultado
+  aparece no app (falado + painel) ou fica guardado até você abrir.
+
+Outras opções: `SubscriptionTimeoutSeconds`, `SubscriptionMaxTurns` (depois
+disso começa sessão nova), `SubscriptionIdleMinutes`, `TimeZone`
+(`America/Sao_Paulo`), `ClaudeCommand`.
+
+## Servidor próprio grátis (Oracle Cloud) — recomendado
+
+Ligado 24h, sem dormir, com disco guardado e 24 GB de memória: passo a passo em
+[`deploy/oracle/LEIAME.md`](../deploy/oracle/LEIAME.md). Um comando instala
+tudo (Docker, HTTPS automático, atualização automática a partir do `main`).
 
 ## Rodar na nuvem (sem PC ligado)
 

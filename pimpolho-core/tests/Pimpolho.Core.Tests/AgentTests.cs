@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pimpolho.Core.Agent;
@@ -146,6 +147,68 @@ public class AgentTests : IDisposable
         Assert.False(File.Exists(_log));
     }
 
+    /// <summary>gh falso de nuvem: setup-git ok, "clona" do origin local, abre PR e cria repo.</summary>
+    private string CloudGh() => Stub("gh-nuvem", $$"""
+        echo "gh $*" >> "{{_log}}"
+        case "$1 $2" in
+          "auth setup-git") exit 0 ;;
+          "repo clone") git clone -q "{{_origin}}" "$4" && git -C "$4" remote set-head origin main ;;
+          "pr create") echo "https://github.com/dono/pimpolho/pull/9" ;;
+          "repo create") echo "https://github.com/dono/$3" ;;
+          *) echo "comando inesperado: $*" >&2; exit 1 ;;
+        esac
+        """);
+
+    private ProjectAgent CloudAgent(string claude, string gh) => new(new AgentOptions
+    {
+        ClaudeCommand = claude,
+        GhCommand = gh,
+        WorkspaceDir = Path.Combine(_dir.Path, "ws-nuvem"),
+        GitHubRepos = new() { ["pimpolho"] = "dono/pimpolho" },
+        PublishNewProjects = true,
+    }, new ProcessRunner(), NullLogger<ProjectAgent>.Instance);
+
+    [Fact]
+    public async Task Na_nuvem_clona_o_repo_do_github_sozinho_e_abre_pr()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var done = await CloudAgent(ClaudeThatWritesAFile(), CloudGh()).RunAsync(Request("pimpolho"), default);
+
+        Assert.Equal(ProjectStatus.PullRequest, done.Status);
+        Assert.Equal("https://github.com/dono/pimpolho/pull/9", done.PrUrl);
+        Assert.Equal("ola\n", Run(_origin, "git", "show", "pimpolho/20261204-120000-ola:hello.txt"));
+        var log = File.ReadAllText(_log);
+        Assert.Contains("gh auth setup-git", log);
+        Assert.Contains("gh repo clone dono/pimpolho", log);
+
+        // Segundo pedido: reaproveita o clone (não clona de novo).
+        File.WriteAllText(_log, "");
+        var again = await CloudAgent(ClaudeThatWritesAFile(), CloudGh())
+            .RunAsync(Request("pimpolho") with { Id = "20261204-130000-de-novo" }, default);
+        Assert.Equal(ProjectStatus.PullRequest, again.Status);
+        Assert.DoesNotContain("repo clone", File.ReadAllText(_log));
+    }
+
+    [Fact]
+    public async Task Na_nuvem_projeto_novo_vira_repositorio_privado()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var done = await CloudAgent(ClaudeThatWritesAFile(), CloudGh()).RunAsync(Request(null), default);
+
+        Assert.Equal(ProjectStatus.Published, done.Status);
+        Assert.Equal("https://github.com/dono/arquivo-de-ola-0ola", done.RepoUrl);
+        Assert.Contains("gh repo create arquivo-de-ola-0ola --private --source", File.ReadAllText(_log));
+    }
+
+    [Fact]
+    public void Nome_de_repositorio_sem_acento_nem_simbolo()
+    {
+        var name = ProjectAgent.RepoName(new ProjectRequest { Id = "20261204-1200-xyz9", Title = "Site da Padaria São João!", Description = "" });
+        Assert.Equal("site-da-padaria-sao-joao-xyz9", name);
+    }
+
     [Fact]
     public async Task Projeto_novo_fica_numa_pasta_com_commit()
     {
@@ -165,7 +228,9 @@ public class AgentTests : IDisposable
         var queue = new ProjectQueue(Path.Combine(_dir.Path, "projetos"));
         await queue.EnqueueAsync("Arquivo de olá", "Cria um hello.txt", default, "meu-repo");
         var options = new AgentOptions { Enabled = true };
-        var worker = new AgentWorker(options, queue, Agent(ClaudeThatWritesAFile(), FakeGh()), new SessionHub(),
+        var hub = new SessionHub();
+        var notices = new NoticeBoard(Path.Combine(_dir.Path, "avisos"), hub);
+        var worker = new AgentWorker(options, queue, Agent(ClaudeThatWritesAFile(), FakeGh()), hub, notices,
             NullLogger<AgentWorker>.Instance);
 
         Assert.True(await worker.ProcessNextAsync(default));
@@ -174,6 +239,14 @@ public class AgentTests : IDisposable
         var saved = Assert.Single(await queue.ListAsync(default));
         Assert.Equal(ProjectStatus.PullRequest, saved.Status);
         Assert.Equal("https://github.com/exemplo/meu-repo/pull/7", saved.PrUrl);
+
+        // Sem app aberto: o aviso ficou guardado e sai quando alguém conectar.
+        Assert.Equal(1, notices.PendingCount);
+        var sent = new List<(string, JsonObject)>();
+        await notices.FlushAsync((name, args) => { sent.Add((name, args)); return Task.CompletedTask; }, default);
+        Assert.Equal(["falar", "mostrar_painel"], sent.Select(x => x.Item1).ToArray());
+        Assert.Contains("pull/7", sent[1].Item2["texto"]!.GetValue<string>());
+        Assert.Equal(0, notices.PendingCount);
     }
 
     [Fact]

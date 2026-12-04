@@ -19,10 +19,27 @@ builder.Services.AddSingleton(new SpendGuard(Path.Combine(options.DataDir, "gast
 var agentOptions = builder.Configuration.GetSection("Agent").Get<AgentOptions>() ?? new AgentOptions();
 if (string.IsNullOrWhiteSpace(agentOptions.WorkspaceDir))
     agentOptions.WorkspaceDir = Path.Combine(options.DataDir, "agente");
+// Na nuvem: com um token do GitHub (GH_TOKEN), o agente de projetos liga sozinho
+// e projeto novo vira repositório privado (no PC, a pasta local continua).
+if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GH_TOKEN")))
+{
+    agentOptions.Enabled = true;
+    agentOptions.PublishNewProjects = true;
+}
 builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<ICommandRunner, ProcessRunner>();
 builder.Services.AddSingleton<ProjectAgent>();
 builder.Services.AddSingleton<SessionHub>();
+// Avisos (resultado de rotinas e projetos): vão pro app se ele estiver aberto, senão esperam ele conectar.
+builder.Services.AddSingleton(sp => new NoticeBoard(Path.Combine(options.DataDir, "avisos"),
+    sp.GetRequiredService<SessionHub>(), sp.GetRequiredService<ILogger<NoticeBoard>>()));
+// Rotinas (ex: vagas toda manhã) rodam com o Claude Code da assinatura.
+var routineStore = subscriptionToken is not null ? new RoutineStore(Path.Combine(options.DataDir, "rotinas.json")) : null;
+if (routineStore is not null)
+{
+    builder.Services.AddSingleton(routineStore);
+    builder.Services.AddHostedService<RoutineRunner>();
+}
 
 var speechOptions = builder.Configuration.GetSection("Speech").Get<SpeechOptions>() ?? new SpeechOptions();
 builder.Services.AddSingleton(speechOptions);
@@ -32,8 +49,14 @@ builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
     sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
 builder.Services.AddHostedService<SpeechWarmup>();
 builder.Services.AddHostedService<AgentWorker>();
-builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(
-    sp.GetRequiredService<ProjectQueue>(), agentOptions.Repos.Keys.ToList()));
+var repoNames = agentOptions.Repos.Keys.Concat(agentOptions.GitHubRepos.Keys).Distinct().ToList();
+builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore));
+builder.Services.AddSingleton(new MemoryStore(Path.Combine(options.DataDir, "memoria.json")));
+builder.Services.AddSingleton<IClaudeProcessFactory, ClaudeProcessFactory>();
+builder.Services.AddSingleton(sp => new SubscriptionMind(
+    sp.GetRequiredService<IClaudeProcessFactory>(), sp.GetRequiredService<ToolExecutor>(), options,
+    sp.GetRequiredService<MemoryStore>(), repoNames, sp.GetRequiredService<ILoggerFactory>().CreateLogger<SubscriptionMind>(),
+    routineStore));
 builder.Services.AddSingleton<ToolExecutor>();
 builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
@@ -54,7 +77,7 @@ app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent
 }));
 
 app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub, ISpeechToText stt,
-    SpeechOptions speech, ILoggerFactory loggers) =>
+    SpeechOptions speech, NoticeBoard notices, ILoggerFactory loggers) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -66,6 +89,13 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
     var id = hub.Add(session);
     try
     {
+        // O que chegou enquanto o app estava fechado (vagas da manhã, projeto pronto...).
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), context.RequestAborted);
+            await notices.FlushAsync((name, args) => session.SendSpontaneousActionAsync(name, args, context.RequestAborted),
+                context.RequestAborted);
+        }, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
         await session.RunAsync(context.RequestAborted);
     }
     finally
@@ -91,11 +121,7 @@ public static class BrainSelection
         if (mode == "offline")
             return offline;
         if (mode == "assinatura" || (mode == "auto" && !HasApiCredentials() && HasSubscriptionToken()))
-            return new SubscriptionBrainFactory(
-                sp.GetRequiredService<ICommandRunner>(),
-                sp.GetRequiredService<ToolExecutor>(),
-                options,
-                sp.GetRequiredService<ILoggerFactory>());
+            return new SubscriptionBrainFactory(sp.GetRequiredService<SubscriptionMind>());
         if (options.DailyBudgetUsd <= 0)
             return offline;
         if (mode == "auto" && !HasApiCredentials())

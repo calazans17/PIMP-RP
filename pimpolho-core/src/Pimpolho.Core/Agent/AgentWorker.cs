@@ -9,7 +9,8 @@ namespace Pimpolho.Core.Agent;
 /// quando começa e quando termina (ele fala e mostra o link do pull request).
 /// </summary>
 public sealed class AgentWorker(
-    AgentOptions options, ProjectQueue queue, ProjectAgent agent, SessionHub hub, ILogger<AgentWorker> logger)
+    AgentOptions options, ProjectQueue queue, ProjectAgent agent, SessionHub hub, NoticeBoard notices,
+    ILogger<AgentWorker> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -19,8 +20,9 @@ public sealed class AgentWorker(
             logger.LogInformation("Agente de código desligado (Agent:Enabled = false). Pedidos ficam na fila.");
             return;
         }
+        var repos = options.Repos.Keys.Concat(options.GitHubRepos.Keys).Distinct().ToList();
         logger.LogInformation("Agente de código ligado. Repositórios: {Repos}",
-            options.Repos.Count == 0 ? "(nenhum — só projetos novos)" : string.Join(", ", options.Repos.Keys));
+            repos.Count == 0 ? "(nenhum — só projetos novos)" : string.Join(", ", repos));
 
         await RecoverInterruptedAsync(stoppingToken);
 
@@ -56,19 +58,24 @@ public sealed class AgentWorker(
         var done = await agent.RunAsync(running, ct);
         await queue.SaveAsync(done, ct);
 
+        // O resultado vai pela caixa de avisos: se o app estiver fechado, ele conta quando abrir.
         switch (done.Status)
         {
             case ProjectStatus.PullRequest:
-                await Say($"Terminei o projeto {done.Title}! Abri um pull request pra você revisar.", ct);
-                await Panel($"Pull request: {done.Title}", $"{done.PrUrl}\n\n{done.Summary}", ct);
+                await notices.PostAsync($"Terminei o projeto {done.Title}! Abri um pull request pra você revisar.",
+                    $"Pull request: {done.Title}", $"{done.PrUrl}\n\n{done.Summary}", ct);
+                break;
+            case ProjectStatus.Published:
+                await notices.PostAsync($"Terminei o projeto {done.Title}! Criei um repositório novo no seu GitHub.",
+                    $"Projeto novo: {done.Title}", $"{done.RepoUrl}\n\n{done.Summary}", ct);
                 break;
             case ProjectStatus.LocalReady:
-                await Say($"Terminei o projeto {done.Title}! Ficou numa pasta nova no PC.", ct);
-                await Panel($"Projeto novo: {done.Title}", $"{done.LocalPath}\n\n{done.Summary}", ct);
+                await notices.PostAsync($"Terminei o projeto {done.Title}! Ficou numa pasta nova no PC.",
+                    $"Projeto novo: {done.Title}", $"{done.LocalPath}\n\n{done.Summary}", ct);
                 break;
             default:
-                await Say($"Não consegui terminar o projeto {done.Title}.", ct);
-                await Panel($"Projeto com problema: {done.Title}", done.Error ?? "Erro desconhecido.", ct);
+                await notices.PostAsync($"Não consegui terminar o projeto {done.Title}.",
+                    $"Projeto com problema: {done.Title}", done.Error ?? "Erro desconhecido.", ct);
                 break;
         }
         return true;
@@ -88,11 +95,4 @@ public sealed class AgentWorker(
 
     private Task Say(string text, CancellationToken ct) =>
         hub.BroadcastActionAsync("falar", new JsonObject { ["texto"] = text }, ct);
-
-    private Task Panel(string title, string text, CancellationToken ct) =>
-        hub.BroadcastActionAsync("mostrar_painel", new JsonObject
-        {
-            ["titulo"] = title.Length > 80 ? title[..80] : title,
-            ["texto"] = text.Length > 2000 ? text[..2000] : text,
-        }, ct);
 }

@@ -1,121 +1,231 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
-using Pimpolho.Core.Agent;
 using Pimpolho.Core.Brain;
 using Pimpolho.Core.Protocol;
 using Pimpolho.Core.Tasks;
 
 namespace Pimpolho.Core.Tests;
 
-/// <summary>Modo assinatura: o `claude -p` é fingido (nenhuma chamada real).</summary>
+/// <summary>Modo assinatura: o Claude Code é fingido (nenhuma chamada real).</summary>
 public class SubscriptionBrainTests : IDisposable
 {
     private readonly TempDir _dir = new();
 
     public void Dispose() => _dir.Dispose();
 
-    private sealed class FakeClaude(params CommandResult[] results) : ICommandRunner
+    /// <summary>Claude Code de mentira: cada processo responde os results da fila, em ordem.</summary>
+    private sealed class FakeClaude(params JsonObject[] results) : IClaudeProcessFactory
     {
-        private readonly Queue<CommandResult> _results = new(results);
-        public List<(string Command, IReadOnlyList<string> Args, string? Stdin)> Calls { get; } = [];
+        private readonly Queue<JsonObject> _results = new(results);
+        public List<List<string>> Starts { get; } = [];
+        public List<string> Messages { get; } = [];
+        public bool KillAfterNext { get; set; }
 
-        public Task<CommandResult> RunAsync(string command, IReadOnlyList<string> args, string workingDir,
-            string? stdin, TimeSpan timeout, CancellationToken ct)
+        public IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir)
         {
-            Calls.Add((command, args.ToList(), stdin));
-            return Task.FromResult(_results.Dequeue());
+            Starts.Add([command, .. args]);
+            return new Proc(this);
+        }
+
+        private sealed class Proc(FakeClaude owner) : IClaudeProcess
+        {
+            public bool IsAlive { get; private set; } = true;
+
+            public Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct)
+            {
+                owner.Messages.Add(text);
+                if (owner.KillAfterNext) { IsAlive = false; owner.KillAfterNext = false; }
+                return Task.FromResult(owner._results.Dequeue());
+            }
+
+            public void Dispose() => IsAlive = false;
         }
     }
 
-    private static CommandResult Ok(string session, JsonObject structured) => new(0, new JsonObject
+    private static JsonObject Ok(string session, JsonObject structured) => new()
     {
         ["type"] = "result",
         ["is_error"] = false,
         ["session_id"] = session,
         ["result"] = structured.ToJsonString(),
         ["structured_output"] = structured,
-    }.ToJsonString(), "");
+    };
 
-    private SubscriptionBrain Create(FakeClaude fake, PimpolhoOptions? options = null)
+    private static JsonObject Err(string text) => new() { ["type"] = "result", ["is_error"] = true, ["result"] = text };
+
+    private static JsonObject Reply(string fala, string emocao = "nenhuma", string acao = "nenhuma", string lugar = "nenhum") =>
+        new() { ["fala"] = fala, ["emocao"] = emocao, ["acao"] = acao, ["lugar"] = lugar };
+
+    private (SubscriptionMind mind, IBrainFactory factory) Create(FakeClaude fake, PimpolhoOptions? options = null,
+        IReadOnlyList<string>? repos = null)
     {
         options ??= new PimpolhoOptions { DataDir = _dir.Path };
-        var catalog = ToolCatalog.CreateDefault(new ProjectQueue(Path.Combine(_dir.Path, "projetos")));
-        return new SubscriptionBrain(fake, new ToolExecutor(catalog), options,
-            Path.Combine(_dir.Path, "assinatura"), NullLogger.Instance);
+        repos ??= [];
+        var catalog = ToolCatalog.CreateDefault(new ProjectQueue(Path.Combine(_dir.Path, "projetos")), repos.ToList());
+        var mind = new SubscriptionMind(fake, new ToolExecutor(catalog), options,
+            new MemoryStore(Path.Combine(_dir.Path, "memoria.json")), repos, NullLogger.Instance);
+        return (mind, new SubscriptionBrainFactory(mind));
     }
 
+    private static string Arg(List<string> args, string flag) => args[args.IndexOf(flag) + 1];
+
     [Fact]
-    public async Task Transforma_o_json_em_acoes_e_continua_a_conversa()
+    public async Task Um_claude_aberto_pra_varias_mensagens_e_json_vira_acoes()
     {
         var fake = new FakeClaude(
-            Ok("sess-1", new JsonObject { ["fala"] = "Oi! Que bom te ver.", ["emocao"] = "feliz", ["acao"] = "nenhuma", ["lugar"] = "brinquedo" }),
-            Ok("sess-1", new JsonObject { ["fala"] = "Boa noite.", ["emocao"] = "sonolento", ["acao"] = "dormir", ["lugar"] = "nenhum" }));
-        var brain = Create(fake);
+            Ok("sess-1", Reply("Oi! Que bom te ver.", "feliz", lugar: "brinquedo")),
+            Ok("sess-1", Reply("Boa noite.", "sonolento", "dormir", "cama")));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+        var brain = factory.Create();
         var sink = new RecordingSink();
 
         await brain.HandleAsync(new BrainTurn("oi", new PimpolhoStatus { State = "idle", Energy = 80 }), sink, default);
         await brain.HandleAsync(new BrainTurn("vai dormir", null), sink, default);
 
+        Assert.Single(fake.Starts);  // o mesmo processo respondeu as duas
         Assert.Equal(["mostrar_emocao", "falar", "ir_ate", "mostrar_emocao", "falar", "fazer_acao"],
-            sink.Actions.Select(a => a.Name).ToArray());
-        Assert.Equal("Oi! Que bom te ver.", sink.Actions[1].Args["texto"]!.GetValue<string>());
-        Assert.Equal("dormir", sink.Actions[5].Args["acao"]!.GetValue<string>());
+            sink.Actions.Select(a => a.Name).ToArray());  // dormir já vai pra cama: sem ir_ate
+        Assert.Contains("<usuario>oi</usuario>", fake.Messages[0]);
+        Assert.Contains("energia=80", fake.Messages[0]);
+        Assert.Contains("<agora>", fake.Messages[0]);
 
-        var first = fake.Calls[0];
-        Assert.Equal("claude", first.Command);
-        Assert.Contains("-p", first.Args);
-        Assert.Contains("--json-schema", first.Args);
-        Assert.DoesNotContain("--resume", first.Args);
-        Assert.Contains("<usuario>oi</usuario>", first.Stdin);
-        Assert.Contains("energia=80", first.Stdin);
-
-        var second = fake.Calls[1].Args.ToList();
-        Assert.Equal("sess-1", second[second.IndexOf("--resume") + 1]);
+        var args = fake.Starts[0];
+        Assert.Equal("claude", args[0]);
+        Assert.Equal("stream-json", Arg(args, "--input-format"));
+        Assert.Equal("sonnet", Arg(args, "--model"));
+        Assert.Equal("WebSearch,WebFetch", Arg(args, "--tools"));
+        Assert.Equal("WebSearch,WebFetch", Arg(args, "--allowedTools"));
+        Assert.DoesNotContain("--resume", args);
     }
 
     [Fact]
-    public async Task Erro_do_claude_vira_fala_de_desculpa_e_reset_recomeca_a_sessao()
+    public async Task Conversa_continua_em_outra_conexao_e_depois_que_o_processo_morre()
     {
-        var fake = new FakeClaude(
-            Ok("sess-1", new JsonObject { ["fala"] = "Oi", ["emocao"] = "nenhuma", ["acao"] = "nenhuma", ["lugar"] = "nenhum" }),
-            new CommandResult(1, "", "não logado"),
-            Ok("sess-2", new JsonObject { ["fala"] = "De novo!", ["emocao"] = "nenhuma", ["acao"] = "nenhuma", ["lugar"] = "nenhum" }));
-        var brain = Create(fake);
+        var fake = new FakeClaude(Ok("sess-1", Reply("Oi")), Ok("sess-1", Reply("De novo")), Ok("sess-1", Reply("E aí")),
+            Ok("sess-1", Reply("Voltei")));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+
+        await factory.Create().HandleAsync(new BrainTurn("oi", null), new RecordingSink(), default);
+        await factory.Create().HandleAsync(new BrainTurn("oi de novo", null), new RecordingSink(), default);
+        Assert.Single(fake.Starts);  // celular reconectou: mesma cabeça, mesmo processo
+
+        fake.KillAfterNext = true;
+        await factory.Create().HandleAsync(new BrainTurn("tchau", null), new RecordingSink(), default);
+        await factory.Create().HandleAsync(new BrainTurn("voltei", null), new RecordingSink(), default);
+
+        Assert.Equal(2, fake.Starts.Count);  // processo morreu: abriu outro...
+        Assert.Equal("sess-1", Arg(fake.Starts[1], "--resume"));  // ...continuando a mesma conversa
+    }
+
+    [Fact]
+    public async Task Sessao_salva_em_disco_volta_com_resume_e_se_falhar_recomeca()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir.Path, "assinatura"));
+        File.WriteAllText(Path.Combine(_dir.Path, "assinatura", "sessao.txt"), "velha");
+        var fake = new FakeClaude(Err("No conversation found with session ID: velha"), Ok("nova", Reply("Oi!")));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
         var sink = new RecordingSink();
 
-        await brain.HandleAsync(new BrainTurn("oi", null), sink, default);
-        await brain.HandleAsync(new BrainTurn("e aí", null), sink, default);
-        Assert.Contains(sink.Actions, a => a.Name == "falar" && a.Args["texto"]!.GetValue<string>().Contains("nó"));
-        Assert.Contains(sink.Actions, a => a.Name == "mostrar_painel" && a.Args["texto"]!.GetValue<string>().Contains("não logado"));
+        await factory.Create().HandleAsync(new BrainTurn("oi", null), sink, default);
 
-        await brain.HandleAsync(new BrainTurn("oi de novo", null), sink, default);
-        Assert.DoesNotContain("--resume", fake.Calls[2].Args);  // perdeu a sessão: recomeçou
+        Assert.Equal(2, fake.Starts.Count);
+        Assert.Equal("velha", Arg(fake.Starts[0], "--resume"));
+        Assert.DoesNotContain("--resume", fake.Starts[1]);
+        Assert.Contains(sink.Actions, a => a.Name == "falar" && a.Args["texto"]!.GetValue<string>() == "Oi!");
+        Assert.Equal("nova", File.ReadAllText(Path.Combine(_dir.Path, "assinatura", "sessao.txt")));
     }
 
     [Fact]
-    public void Dica_de_token_invalido()
+    public async Task Erro_de_token_nao_tenta_de_novo_e_mostra_painel_com_dica()
     {
-        Assert.Contains("setup-token", SubscriptionBrain.Hint("Not logged in · Please run /login"));
+        var fake = new FakeClaude(Err("Failed to authenticate. API Error: 401 Invalid bearer token"));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+        var sink = new RecordingSink();
+
+        await factory.Create().HandleAsync(new BrainTurn("oi", null), sink, default);
+
+        Assert.Single(fake.Starts);
+        Assert.Contains(sink.Actions, a => a.Name == "falar" && a.Args["texto"]!.GetValue<string>().Contains("nó"));
+        Assert.Contains(sink.Actions, a => a.Name == "mostrar_painel" && a.Args["texto"]!.GetValue<string>().Contains("setup-token"));
+    }
+
+    [Fact]
+    public async Task Lembra_fatos_e_coloca_no_prompt_da_proxima_vez()
+    {
+        var reply = Reply("Prazer, Pedro!");
+        reply["lembrar"] = "Se chama Pedro";
+        var fake = new FakeClaude(Ok("s", reply));
+        var (mind, factory) = Create(fake);
+        using (mind)
+            await factory.Create().HandleAsync(new BrainTurn("meu nome é Pedro", null), new RecordingSink(), default);
+
+        Assert.Equal(["Se chama Pedro"], new MemoryStore(Path.Combine(_dir.Path, "memoria.json")).Facts);
+
+        var fake2 = new FakeClaude(Ok("s", Reply("Oi Pedro")));
+        var (mind2, factory2) = Create(fake2);
+        using (mind2)
+            await factory2.Create().HandleAsync(new BrainTurn("oi", null), new RecordingSink(), default);
+        Assert.Contains("- Se chama Pedro", Arg(fake2.Starts[0], "--system-prompt"));
+    }
+
+    [Fact]
+    public async Task Pedido_de_projeto_passa_pela_confirmacao_e_entra_na_fila()
+    {
+        var reply = Reply("Bora, vou pedir pro agente.", "focado");
+        reply["pedido_projeto"] = new JsonObject
+        {
+            ["titulo"] = "Chapéu no Pimpolho",
+            ["descricao"] = "Desenhar um chapéu de festa nele",
+            ["repositorio"] = "pimpolho",
+        };
+        var fake = new FakeClaude(Ok("s", reply), Ok("s", Reply("Tá na fila!")));
+        var (mind, factory) = Create(fake, repos: ["pimpolho"]);
+        using var _ = mind;
+        var sink = new RecordingSink(approve: true);
+
+        await factory.Create().HandleAsync(new BrainTurn("coloca um chapéu em você", null), sink, default);
+
+        Assert.Single(sink.Confirmations);
+        var queued = await new ProjectQueue(Path.Combine(_dir.Path, "projetos")).ListAsync(default);
+        Assert.Single(queued);
+        Assert.Equal("pimpolho", queued[0].Repo);
+        Assert.Contains("repositorio", Arg(fake.Starts[0], "--json-schema"));
+        Assert.Contains("pedido_projeto", Arg(fake.Starts[0], "--system-prompt"));
+
+        // Na mensagem seguinte ele vê o andamento do pedido.
+        await factory.Create().HandleAsync(new BrainTurn("e aí?", null), new RecordingSink(), default);
+        Assert.Contains("<projetos>", fake.Messages[1]);
+        Assert.Contains("Chapéu no Pimpolho", fake.Messages[1]);
     }
 
     [Fact]
     public void Sem_json_estruturado_usa_o_texto_como_fala()
     {
         var output = new JsonObject { ["type"] = "result", ["is_error"] = false, ["session_id"] = "s", ["result"] = "Oi, tudo bem?" };
-        var reply = SubscriptionBrain.Parse(new CommandResult(0, output.ToJsonString(), ""), out var session, out _);
+        var reply = SubscriptionMind.Parse(output, out var session, out _);
         Assert.Equal("s", session);
         Assert.Equal("Oi, tudo bem?", reply!["fala"]!.GetValue<string>());
     }
 
     [Fact]
-    public void Escolhe_modelo_e_opcoes_do_appsettings()
+    public void Dica_de_token_invalido()
     {
-        var fake = new FakeClaude(Ok("s", new JsonObject { ["fala"] = "a", ["emocao"] = "nenhuma", ["acao"] = "nenhuma", ["lugar"] = "nenhum" }));
-        var brain = Create(fake, new PimpolhoOptions { DataDir = _dir.Path, SubscriptionModel = "sonnet", ClaudeCommand = "/opt/claude" });
-        brain.HandleAsync(new BrainTurn("oi", null), new RecordingSink(), default).GetAwaiter().GetResult();
-        var args = fake.Calls[0].Args.ToList();
-        Assert.Equal("/opt/claude", fake.Calls[0].Command);
-        Assert.Equal("sonnet", args[args.IndexOf("--model") + 1]);
+        Assert.Contains("setup-token", SubscriptionMind.Hint("Not logged in · Please run /login"));
+    }
+
+    [Fact]
+    public void Sem_ferramentas_quando_configurado_vazio()
+    {
+        var (mind, _) = Create(new FakeClaude(), new PimpolhoOptions { DataDir = _dir.Path, SubscriptionTools = "", SubscriptionModel = "" });
+        using var _m = mind;
+        var args = mind.BuildArgs(null);
+        Assert.Equal("", Arg(args, "--tools"));
+        Assert.DoesNotContain("--allowedTools", args);
+        Assert.DoesNotContain("--model", args);
     }
 }
 
@@ -136,5 +246,72 @@ public class SubscriptionTokenTests
         var text = SubscriptionToken.Describe(token);
         Assert.StartsWith("sk-ant-oat01-x…WXYZ", text);
         Assert.DoesNotContain(new string('x', 10), text);
+    }
+}
+
+/// <summary>O processo de verdade, com um script de shell fazendo papel do Claude Code.</summary>
+public class ClaudeProcessTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private string Script(string body)
+    {
+        var path = Path.Combine(_dir.Path, "fake-claude.sh");
+        File.WriteAllText(path, "#!/bin/sh\n" + body);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
+    }
+
+    [Fact]
+    public async Task Responde_cada_mensagem_com_o_result_dela_e_ignora_o_resto()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = Script("""
+            n=0
+            while read line; do
+              n=$((n+1))
+              echo '{"type":"system","subtype":"init"}'
+              echo 'linha qualquer'
+              echo "{\"type\":\"result\",\"is_error\":false,\"session_id\":\"s\",\"result\":\"resposta $n\"}"
+            done
+            """);
+        using var process = new ClaudeProcess(script, [], _dir.Path, NullLogger.Instance);
+
+        var first = await process.SendAsync("oi", TimeSpan.FromSeconds(10), default);
+        var second = await process.SendAsync("de novo", TimeSpan.FromSeconds(10), default);
+
+        Assert.Equal("resposta 1", first["result"]!.GetValue<string>());
+        Assert.Equal("resposta 2", second["result"]!.GetValue<string>());
+        Assert.True(process.IsAlive);
+    }
+
+    [Fact]
+    public async Task Se_o_programa_fecha_devolve_erro_com_o_stderr()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = Script("read line; echo 'token ruim' >&2; exit 1\n");
+        using var process = new ClaudeProcess(script, [], _dir.Path, NullLogger.Instance);
+
+        var result = await process.SendAsync("oi", TimeSpan.FromSeconds(10), default);
+
+        Assert.True(result["is_error"]!.GetValue<bool>());
+        Assert.Contains("fechou", result["result"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Passou_do_tempo_mata_o_processo()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = Script("read line; sleep 30\n");
+        using var process = new ClaudeProcess(script, [], _dir.Path, NullLogger.Instance);
+
+        var result = await process.SendAsync("oi", TimeSpan.FromMilliseconds(500), default);
+
+        Assert.True(result["is_error"]!.GetValue<bool>());
+        Assert.Contains("tempo limite", result["result"]!.GetValue<string>());
+        await Task.Delay(300);
+        Assert.False(process.IsAlive);
     }
 }

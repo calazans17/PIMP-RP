@@ -38,7 +38,20 @@ public sealed class PimpolhoOptions
     public string ClaudeCommand { get; set; } = "claude";
 
     /// <summary>Modo assinatura: modelo (opus, sonnet, haiku ou nome completo). Vazio = padrão do seu plano.</summary>
-    public string SubscriptionModel { get; set; } = "";
+    public string SubscriptionModel { get; set; } = "sonnet";
 
-    public int SubscriptionTimeoutSeconds { get; set; } = 90;
+    /// <summary>Tempo máximo de uma resposta (pesquisa na web pode levar uns segundos a mais).</summary>
+    public int SubscriptionTimeoutSeconds { get; set; } = 120;
+
+    /// <summary>Ferramentas do Claude Code na conversa. Vazio = nenhuma (só conversa).</summary>
+    public string SubscriptionTools { get; set; } = "WebSearch,WebFetch";
+
+    /// <summary>Depois de tantas mensagens a conversa recomeça (a memória de longo prazo fica).</summary>
+    public int SubscriptionMaxTurns { get; set; } = 80;
+
+    /// <summary>Fecha o Claude Code depois desse tempo parado (volta sozinho na próxima mensagem).</summary>
+    public int SubscriptionIdleMinutes { get; set; } = 20;
+
+    /// <summary>Fuso do dono, pra data e hora que o Pimpolho vê.</summary>
+    public string TimeZone { get; set; } = "America/Sao_Paulo";
 }

@@ -34,8 +34,7 @@ public sealed class ProjectAgent(AgentOptions options, ICommandRunner runner, IL
 
     private async Task<ProjectRequest> RunInRepoAsync(ProjectRequest request, CancellationToken ct)
     {
-        if (!options.Repos.TryGetValue(request.Repo!, out var repoPath) || !Directory.Exists(repoPath))
-            throw new AgentException($"Repositório '{request.Repo}' não está configurado em Agent:Repos (ou a pasta não existe).");
+        var repoPath = await RepoPathAsync(request.Repo!, ct);
 
         var branch = $"pimpolho/{request.Id}";
         var worktree = Path.GetFullPath(Path.Combine(Workspace, "copias", request.Id));
@@ -72,14 +71,76 @@ public sealed class ProjectAgent(AgentOptions options, ICommandRunner runner, IL
         }
     }
 
+    /// <summary>
+    /// Pasta do repositório: a configurada em Agent:Repos, ou (na nuvem) um clone de
+    /// Agent:GitHubRepos feito na primeira vez, com o GH_TOKEN.
+    /// </summary>
+    private async Task<string> RepoPathAsync(string alias, CancellationToken ct)
+    {
+        if (options.Repos.TryGetValue(alias, out var local) && Directory.Exists(local))
+            return local;
+        if (!options.GitHubRepos.TryGetValue(alias, out var slug))
+            throw new AgentException($"Repositório '{alias}' não está configurado (Agent:Repos ou Agent:GitHubRepos).");
+
+        await SetupGitAuthAsync(ct);
+        var path = Path.GetFullPath(Path.Combine(Workspace, "repos", alias));
+        if (!Directory.Exists(Path.Combine(path, ".git")))
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            logger.LogInformation("Clonando {Slug} em {Path}", slug, path);
+            var clone = await runner.RunAsync(options.GhCommand, ["repo", "clone", slug, path], Workspace, null, GitTimeout, ct);
+            if (!clone.Ok)
+                throw new AgentException($"Não consegui clonar {slug} ({clone.Describe()}). Confira o GH_TOKEN.");
+        }
+        return path;
+    }
+
+    /// <summary>Faz o git usar o login do gh (GH_TOKEN) pra clonar e dar push.</summary>
+    private async Task SetupGitAuthAsync(CancellationToken ct)
+    {
+        Directory.CreateDirectory(Workspace);
+        var setup = await runner.RunAsync(options.GhCommand, ["auth", "setup-git"], Workspace, null, GitTimeout, ct);
+        if (!setup.Ok)
+            throw new AgentException($"O gh não está logado no GitHub ({setup.Describe()}). Confira o GH_TOKEN.");
+    }
+
     private async Task<ProjectRequest> RunNewProjectAsync(ProjectRequest request, CancellationToken ct)
     {
         var folder = Path.GetFullPath(Path.Combine(Workspace, "novos", request.Id));
         Directory.CreateDirectory(folder);
-        await Git(folder, ["init", "-q"], ct);
+        await Git(folder, ["init", "-q", "-b", "main"], ct);
         var summary = await RunClaudeAsync(request, folder, ct);
         await CommitAllAsync(folder, request, ct);
-        return request with { Status = ProjectStatus.LocalReady, LocalPath = folder, Summary = summary };
+        if (!options.PublishNewProjects)
+            return request with { Status = ProjectStatus.LocalReady, LocalPath = folder, Summary = summary };
+
+        // Na nuvem a pasta some: o projeto vira um repositório PRIVADO no GitHub do dono.
+        await SetupGitAuthAsync(ct);
+        var name = RepoName(request);
+        var created = await runner.RunAsync(options.GhCommand,
+            ["repo", "create", name, "--private", "--source", folder, "--push",
+             "--description", $"Criado pelo Pimpolho: {request.Title}"],
+            folder, null, GitTimeout, ct);
+        if (!created.Ok)
+            throw new AgentException($"O projeto ficou pronto, mas não consegui criar o repositório {name} ({created.Describe()}).");
+        var url = created.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .LastOrDefault(l => l.StartsWith("http")) ?? name;
+        return request with { Status = ProjectStatus.Published, LocalPath = folder, RepoUrl = url, Summary = summary };
+    }
+
+    /// <summary>Nome de repositório a partir do título: "Site da Padaria!" -> "site-da-padaria-ab12".</summary>
+    public static string RepoName(ProjectRequest request)
+    {
+        var normalized = request.Title.Normalize(System.Text.NormalizationForm.FormD);
+        var chars = normalized
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .Select(c => char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : '-');
+        var slug = System.Text.RegularExpressions.Regex.Replace(new string(chars.ToArray()), "-+", "-").Trim('-');
+        if (slug.Length > 40) slug = slug[..40].TrimEnd('-');
+        if (slug.Length == 0) slug = "projeto";
+        var suffix = new string(request.Id.Where(char.IsAsciiLetterOrDigit).ToArray());
+        return $"{slug}-{(suffix.Length > 4 ? suffix[^4..] : suffix)}".ToLowerInvariant();
     }
 
     private async Task<string> RunClaudeAsync(ProjectRequest request, string workDir, CancellationToken ct)

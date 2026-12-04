@@ -38,7 +38,8 @@ public sealed class ToolCatalog
 
     public ToolDefinition? Find(string name) => _tools.GetValueOrDefault(name);
 
-    public static ToolCatalog CreateDefault(ProjectQueue projects, IReadOnlyCollection<string>? repos = null)
+    public static ToolCatalog CreateDefault(ProjectQueue projects, IReadOnlyCollection<string>? repos = null,
+        RoutineStore? routines = null)
     {
         repos ??= [];
         var projectProperties = new JsonObject
@@ -54,7 +55,7 @@ public sealed class ToolCatalog
             projectRequired.Add("repositorio");
         }
 
-        return new(
+        List<ToolDefinition> tools =
     [
         new ToolDefinition(
             "falar",
@@ -131,9 +132,64 @@ public sealed class ToolCatalog
                 return string.Join("\n", all.TakeLast(10).Select(r =>
                     $"- {r.Title}: {r.Status}" +
                     (r.PrUrl is null ? "" : $" ({r.PrUrl})") +
+                    (r.RepoUrl is null ? "" : $" ({r.RepoUrl})") +
                     (r.Error is null ? "" : $" — erro: {r.Error}")));
             }),
-    ]);
+    ];
+        if (routines is not null) tools.AddRange(RoutineTools(routines));
+        return new(tools);
+    }
+
+    /// <summary>Rotinas: tarefas que ele faz sozinho todo dia num horário (ex: buscar vagas às 8h).</summary>
+    private static IEnumerable<ToolDefinition> RoutineTools(RoutineStore routines)
+    {
+        yield return new ToolDefinition(
+            "criar_rotina",
+            "Cria (ou troca, se o nome já existir) uma rotina: algo que você faz sozinho todo dia num horário e " +
+            "conta pro dono depois (ex: buscar vagas, resumir notícias). Use só quando ele pedir. Ele confirma na tela.",
+            ToolLevel.Amarelo,
+            Schema(new()
+            {
+                ["nome"] = Str(40, "Nome curto, ex: vagas."),
+                ["horario"] = Str(5, "HH:mm no horário do dono, ex: 08:00."),
+                ["dias"] = Enum(RoutineStore.DayOptions, "Em quais dias."),
+                ["pedido"] = Str(1000, "O que fazer, com os detalhes que ele deu (área, cidade, remoto, nível...)."),
+            }, "nome", "horario", "dias", "pedido"),
+            (args, _, _) =>
+            {
+                var error = routines.Upsert(new Routine
+                {
+                    Name = args["nome"]!.GetValue<string>().Trim(),
+                    Time = args["horario"]!.GetValue<string>().Trim(),
+                    Days = args["dias"]!.GetValue<string>(),
+                    Request = args["pedido"]!.GetValue<string>().Trim(),
+                });
+                return Task.FromResult(error ?? "Rotina salva. Avise o horário em que ela vai rodar.");
+            },
+            ConfirmTitle: "Criar rotina?");
+
+        yield return new ToolDefinition(
+            "remover_rotina",
+            "Apaga uma rotina pelo nome, quando o dono pedir.",
+            ToolLevel.Amarelo,
+            Schema(new() { ["nome"] = Str(40, "Nome da rotina.") }, "nome"),
+            (args, _, _) => Task.FromResult(routines.Remove(args["nome"]!.GetValue<string>())
+                ? "Rotina apagada."
+                : "Não achei rotina com esse nome."),
+            ConfirmTitle: "Apagar rotina?");
+
+        yield return new ToolDefinition(
+            "ver_rotinas",
+            "Lista as rotinas (nome, dias, horário, o que fazem).",
+            ToolLevel.Verde,
+            Schema(new JsonObject()),
+            (_, _, _) =>
+            {
+                var all = routines.All();
+                return Task.FromResult(all.Count == 0
+                    ? "Nenhuma rotina ainda."
+                    : string.Join("\n", all.Select(RoutineStore.Describe)));
+            });
     }
 
     /// <summary>Handler padrão: repassa os argumentos pro Godot como um "action" com o mesmo nome.</summary>

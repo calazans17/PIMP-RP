@@ -72,7 +72,7 @@ public sealed class ProcessRunner : ICommandRunner
         return new CommandResult(process.ExitCode, await stdout, await stderr);
     }
 
-    private static (string File, string[] Prefix) Resolve(string command)
+    internal static (string File, string[] Prefix) Resolve(string command)
     {
         if (!OperatingSystem.IsWindows() || Path.HasExtension(command))
             return (command, []);

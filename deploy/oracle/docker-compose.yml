@@ -1,0 +1,41 @@
+# Pimpolho Core no seu servidor (Oracle Cloud grátis ou qualquer Linux com Docker).
+# Quem sobe isso é o instalar.sh; os segredos ficam no arquivo .env (fora do git).
+services:
+  core:
+    build:
+      context: ../../pimpolho-core
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+      PIMPOLHO__BRAIN: assinatura
+      SPEECH__MODEL: ${SPEECH_MODEL:-base}
+      # O agente de projetos mexe no próprio Pimpolho (pull request) com o GH_TOKEN do .env.
+      Agent__GitHubRepos__pimpolho: calazans17/PIMP-RP
+    volumes:
+      - dados:/data             # memória, rotinas, avisos, projetos, modelo de voz
+      - claude:/root/.claude    # conversas do Claude Code (o --resume sobrevive a reinícios)
+    expose:
+      - "8080"
+
+  # HTTPS automático (Let's Encrypt) pro app conectar com wss://.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: ${DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - core
+
+volumes:
+  dados:
+  claude:
+  caddy_data:
+  caddy_config:

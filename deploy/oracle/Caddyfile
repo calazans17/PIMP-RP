@@ -1,0 +1,3 @@
+{$DOMINIO} {
+	reverse_proxy core:8080
+}

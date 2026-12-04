@@ -17,10 +17,13 @@ RUN npm install -g @anthropic-ai/claude-code && claude --version
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 COPY --from=claude /usr/local /usr/local
 # libgomp1: o Whisper (voz) precisa dela; sem isso dá "Failed to load native whisper library".
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+# git + gh: o agente de projetos clona, faz push e abre pull request (com GH_TOKEN).
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 git gh ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && claude --version
-ENV DISABLE_AUTOUPDATER=1
+    && claude --version && gh --version
+ENV DISABLE_AUTOUPDATER=1 \
+    GIT_AUTHOR_NAME=Pimpolho GIT_AUTHOR_EMAIL=pimpolho@users.noreply.github.com \
+    GIT_COMMITTER_NAME=Pimpolho GIT_COMMITTER_EMAIL=pimpolho@users.noreply.github.com
 WORKDIR /app
 COPY --from=build /app .
 # Conversas, gasto do dia e o modelo de voz (baixado no 1º uso) ficam aqui.

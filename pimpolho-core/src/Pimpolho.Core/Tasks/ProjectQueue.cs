@@ -10,6 +10,7 @@ public static class ProjectStatus
     public const string Running = "em_andamento";
     public const string PullRequest = "pr_aberto";
     public const string LocalReady = "pronto_local";
+    public const string Published = "repo_criado";
     public const string Failed = "falhou";
 }
 
@@ -26,6 +27,8 @@ public sealed record ProjectRequest
     public DateTime UpdatedAt { get; init; } = DateTime.UtcNow;
     public string? Branch { get; init; }
     public string? PrUrl { get; init; }
+    /// <summary>Projeto novo publicado como repositório privado no GitHub.</summary>
+    public string? RepoUrl { get; init; }
     public string? LocalPath { get; init; }
     public string? Summary { get; init; }
     public string? Error { get; init; }
