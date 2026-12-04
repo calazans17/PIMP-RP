@@ -162,6 +162,7 @@ substituir os filhos visuais — a lógica não depende do desenho.
 ├── tools/gen_expressions.py     # gera os PNGs de expressão (Python + Pillow)
 ├── .github/workflows/tests.yml  # CI: testes do Godot (headless) e do Core
 ├── .github/workflows/android.yml # CI: APK de debug como artefato
+├── render.yaml                  # Core na nuvem (Render, grátis) — ver pimpolho-core/README.md
 ├── android/debug.keystore       # chave de debug fixa (senha "android", só pra teste)
 ├── pimpolho-core/               # o cérebro: ASP.NET + Claude (ver README próprio)
 └── pimpolho-app/                # projeto Godot (abra este no editor)
