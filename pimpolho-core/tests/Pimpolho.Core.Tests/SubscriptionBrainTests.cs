@@ -118,3 +118,22 @@ public class SubscriptionBrainTests : IDisposable
         Assert.Equal("sonnet", args[args.IndexOf("--model") + 1]);
     }
 }
+
+public class SubscriptionTokenTests
+{
+    [Fact]
+    public void Limpa_quebra_de_linha_e_espacos_do_token_colado()
+    {
+        Assert.Equal("sk-ant-oat01-abcDEF123", SubscriptionToken.Clean(" sk-ant-oat01-abc\r\nDEF 123\n"));
+        Assert.Equal("sk-ant-oat01-abc", SubscriptionToken.Clean("\"sk-ant-oat01-abc\""));
+    }
+
+    [Fact]
+    public void Resumo_pro_log_nao_mostra_o_token_inteiro()
+    {
+        var token = "sk-ant-oat01-" + new string('x', 80) + "WXYZ";
+        var text = SubscriptionToken.Describe(token);
+        Assert.StartsWith("sk-ant-oat01-x…WXYZ", text);
+        Assert.DoesNotContain(new string('x', 10), text);
+    }
+}

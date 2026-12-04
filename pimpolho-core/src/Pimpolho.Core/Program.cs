@@ -9,6 +9,8 @@ using Pimpolho.Core.Speech;
 using Pimpolho.Core.Tasks;
 
 var builder = WebApplication.CreateBuilder(args);
+var subscriptionToken = SubscriptionToken.Sanitize();
+
 
 var options = builder.Configuration.GetSection("Pimpolho").Get<PimpolhoOptions>() ?? new PimpolhoOptions();
 builder.Services.AddSingleton(options);
@@ -74,6 +76,8 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
 
 app.Logger.LogInformation("Pimpolho Core {Version} — cérebro: {Brain}",
     CoreInfo.Version, app.Services.GetRequiredService<IBrainFactory>().Name);
+if (subscriptionToken is not null)
+    app.Logger.LogInformation("Token da assinatura: {Token}", subscriptionToken);
 
 app.Run();
 
@@ -121,6 +125,33 @@ public static class BrainSelection
                      ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
         return Directory.Exists(Path.Combine(config, "anthropic"));
     }
+}
+
+/// <summary>
+/// Limpa o CLAUDE_CODE_OAUTH_TOKEN: copiado do terminal, ele costuma vir com
+/// quebra de linha ou espaço no meio (o token é longo e o terminal quebra a
+/// linha), e aí a Anthropic responde "401 Invalid bearer token".
+/// </summary>
+public static class SubscriptionToken
+{
+    /// <summary>Devolve um resumo seguro pro log (começo, fim e tamanho), ou null se não houver token.</summary>
+    public static string? Sanitize()
+    {
+        var raw = Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN");
+        if (string.IsNullOrEmpty(raw)) return null;
+        var clean = Clean(raw);
+        if (clean != raw) Environment.SetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN", clean);
+        return Describe(clean) + (clean != raw ? " (limpei espaços/quebras de linha)" : "");
+    }
+
+    public static string Clean(string raw) =>
+        new(raw.Where(c => !char.IsWhiteSpace(c) && c != '"' && c != '\'' && !char.IsControl(c)).ToArray());
+
+    public static string Describe(string token) =>
+        token.Length < 20
+            ? $"curto demais ({token.Length} caracteres)"
+            : $"{token[..14]}…{token[^4..]} ({token.Length} caracteres" +
+              (token.StartsWith("sk-ant-oat", StringComparison.Ordinal) ? ")" : ", esperado começar com sk-ant-oat)");
 }
 
 public partial class Program;
