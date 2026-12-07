@@ -634,6 +634,7 @@ func _test_voice() -> void:
 	room.brain_actions.apply("falar", {"texto": "Já volto", "voz": "servidor"})
 	_check("falar com voz=servidor: balão na hora, sem voz do celular", not voice._skip_next_tts)
 	_check("voz_audio com áudio é aceito", room.brain_actions.apply("voz_audio", {"texto": "Já volto", "audio": Marshalls.raw_to_base64(wav)}))
+	voice.stop()
 	_check("voz_audio sem áudio: fica só no balão (sem trocar de voz)", room.brain_actions.apply("voz_audio", {"texto": "Já volto"})
 		and not voice.is_playing_audio())
 	chat._run_command("/voz robo off")
