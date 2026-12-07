@@ -72,6 +72,9 @@ func _ready() -> void:
 	_check("Bed.need == ENERGY", bed.need == PimpolhoNeeds.Kind.ENERGY)
 	_check("Toy.need == CURIOSITY", toy.need == PimpolhoNeeds.Kind.CURIOSITY)
 	_check("Estado inicial é IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
+	_check("Pimpolho usa chapéu desenhado na cabeça",
+		pimpolho.hat != null and pimpolho.hat.get_child_count() >= 2
+		and pimpolho.hat.position.y < 0)
 
 	print("\n=== 5. Ciclo de sono (energia -> cama -> Sleeping -> acorda -> libera) ===")
 	await _test_sleep_cycle()
