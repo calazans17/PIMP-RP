@@ -6,7 +6,7 @@ using Pimpolho.Core.Agent;
 
 namespace Pimpolho.Core.Speech;
 
-/// <summary>Texto -> áudio WAV pra voz do Pimpolho. O app põe o efeito robótico em cima.</summary>
+/// <summary>Texto -> áudio WAV pra voz do Pimpolho.</summary>
 public interface ITextToSpeech
 {
     bool Ready { get; }
@@ -146,4 +146,30 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
     }
 
     public void Dispose() => KillProcess();
+}
+
+/// <summary>
+/// Corta a fala em pedaços pra voz começar logo: a 1ª frase sai sozinha (o app já toca
+/// enquanto o resto é gerado) e as outras vão juntas em pedaços de até ~180 letras.
+/// Pedaço curto também não estoura o tempo do Piper numa máquina fraca.
+/// </summary>
+public static class VoiceChunks
+{
+    private const int MaxChunk = 180;
+
+    public static List<string> Split(string text)
+    {
+        var sentences = System.Text.RegularExpressions.Regex
+            .Split(PiperTextToSpeech.Clean(text), @"(?<=[.!?…;])\s+")
+            .Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+        var chunks = new List<string>();
+        foreach (var sentence in sentences)
+        {
+            if (chunks.Count > 1 && chunks[^1].Length + 1 + sentence.Length <= MaxChunk)
+                chunks[^1] += " " + sentence;
+            else
+                chunks.Add(sentence);
+        }
+        return chunks;
+    }
 }

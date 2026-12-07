@@ -16,8 +16,12 @@ const CONFIG_PATH := "user://core.cfg"
 
 var enabled := true
 var voice_id := ""
-## Efeito robótico na voz que vem do Core (/voz robo on|off).
-var robot := true
+## Efeito robótico na voz que vem do Core (/voz robo on|off). Desligado por padrão:
+## o "pitch shift" do Godot deixa a voz metálica e embolada.
+var robot := false
+## Tom do Pimpolho: toca a voz do Core um pouco mais rápida, o que também a deixa
+## mais aguda. Diferente do efeito robô, não distorce nada.
+const TONE := 1.1
 
 const ROBOT_BUS := "Robo"
 
@@ -30,7 +34,8 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG_PATH) == OK:
 		enabled = cfg.get_value("voice", "enabled", true)
-		robot = cfg.get_value("voice", "robot", true)
+		# Chave nova: quem tinha o robô ligado (o padrão antigo) começa sem ele.
+		robot = cfg.get_value("voice", "robot_v2", false)
 	_ensure_robot_bus()
 	_player = AudioStreamPlayer.new()
 	_player.bus = ROBOT_BUS if robot else "Master"
@@ -74,12 +79,13 @@ func speak(text: String) -> void:
 func expect_server_audio() -> void:
 	_skip_next_tts = true
 
-## Toca a fala que o Core gerou (Piper), passando pelo bus "Robo".
+## Toca a fala que o Core gerou (Piper), no tom do Pimpolho (e no bus "Robo", se ligado).
 ## Falas seguidas (ex: "deixa eu ver" + a resposta) tocam em fila, na ordem.
 func play_wav(wav: PackedByteArray) -> void:
 	var stream := wav_from_bytes(wav)
 	if stream == null or not enabled:
 		return
+	stream.mix_rate = int(stream.mix_rate * TONE)
 	if _player.playing:
 		_queue.append(stream)
 		return
@@ -108,7 +114,7 @@ func set_robot(value: bool) -> void:
 		_player.bus = ROBOT_BUS if robot else "Master"
 	var cfg := ConfigFile.new()
 	cfg.load(CONFIG_PATH)
-	cfg.set_value("voice", "robot", robot)
+	cfg.set_value("voice", "robot_v2", robot)
 	cfg.save(CONFIG_PATH)
 
 ## WAV PCM 16 bits (o que o Piper gera) -> AudioStreamWAV. Null se não entender.

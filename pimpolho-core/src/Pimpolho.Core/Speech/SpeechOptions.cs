@@ -22,6 +22,7 @@ public sealed class SpeechOptions
     public bool Voice { get; set; } = true;
     public string VoiceCommand { get; set; } = "/opt/piper/piper";
     public string VoiceModel { get; set; } = "/opt/piper/voz.onnx";
-    /// <summary>Menor = fala mais rápido (1.0 é o normal do modelo).</summary>
-    public double VoiceLengthScale { get; set; } = 0.9;
+    /// <summary>Menor = fala mais rápido (1.0 é o normal do modelo). O app já toca um pouco
+    /// mais agudo e rápido (tom do Pimpolho), então aqui fica no normal.</summary>
+    public double VoiceLengthScale { get; set; } = 1.0;
 }

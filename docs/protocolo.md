@@ -40,7 +40,7 @@ seção 3).
 | `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
 | `backup` | `memoria` (lista de fatos), `conversa` (últimas trocas) | — | Não é ferramenta: o Core manda depois de cada resposta; o app guarda e devolve no `hello` (campo `backup`), pra memória sobreviver a um servidor que perdeu o disco. |
 | `comando_app` | `comando`: `ouvir_ligar`, `ouvir_desligar` ou `atualizar` | VERDE | Liga/desliga o modo ouvinte ou procura versão nova do app e reabre. |
-| `voz_audio` | `texto`, `audio` (WAV base64, opcional) | — | Não é ferramenta: o Core manda logo depois de um `falar` com `voz: "servidor"`, com a voz gerada pelo Piper. Sem `audio`, fica só o balão |
+| `voz_audio` | `texto`, `audio` (WAV base64, opcional) | — | Não é ferramenta: o Core manda logo depois de um `falar` com `voz: "servidor"`, com a voz gerada pelo Piper, um por pedaço da fala (a 1ª frase vem sozinha pra tocar logo; o app toca em fila). Sem `audio`, fica só o balão |
 | `mostrar_emocao` | `emocao`, `segundos?` (1–30) | VERDE | Expressão temporária |
 | `ir_ate` | `lugar`: cama, brinquedo, centro, esquerda, direita | VERDE | Anda até lá |
 | `fazer_acao` | `acao`: dormir, acordar, brincar, bocejar, olhar_em_volta, gesto | VERDE | Usa o Life System |

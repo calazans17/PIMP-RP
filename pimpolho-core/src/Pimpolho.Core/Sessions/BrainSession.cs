@@ -192,8 +192,8 @@ public sealed class BrainSession(
 
     /// <summary>
     /// "falar" sai NA HORA (balão, emoção e o resto não esperam) marcado com voz=servidor;
-    /// o áudio da voz (Piper) vem logo depois numa ação "voz_audio". Se a voz falhar, a
-    /// "voz_audio" vem sem áudio e o app fala com a voz do celular.
+    /// o áudio da voz (Piper) vem logo depois em uma ou mais ações "voz_audio" (uma por
+    /// pedaço da fala). Se a voz falhar, a "voz_audio" vem sem áudio e fica só o balão.
     /// </summary>
     private async Task SendWithVoiceAsync(string? replyTo, string name, JsonObject args, CancellationToken ct)
     {
@@ -212,19 +212,23 @@ public sealed class BrainSession(
         var next = Task.Run(async () =>
         {
             try { await previous; } catch (Exception) { }
-            var voice = new JsonObject { ["texto"] = text };
-            try
+            // Um "voz_audio" por pedaço: a 1ª frase já toca enquanto o resto é gerado.
+            foreach (var chunk in VoiceChunks.Split(text))
             {
-                var clock = System.Diagnostics.Stopwatch.StartNew();
-                var wav = await tts.SynthesizeAsync(text, CancellationToken.None);  // o Piper tem limite próprio (20 s)
-                timings?.Record("voz", clock.ElapsedMilliseconds);
-                if (wav is not null) voice["audio"] = Convert.ToBase64String(wav);
+                var voice = new JsonObject { ["texto"] = chunk };
+                try
+                {
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var wav = await tts.SynthesizeAsync(chunk, CancellationToken.None);  // o Piper tem limite próprio (20 s)
+                    timings?.Record("voz", clock.ElapsedMilliseconds);
+                    if (wav is not null) voice["audio"] = Convert.ToBase64String(wav);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Voz falhou");
+                }
+                await SafeSendAsync(OutboundMessage.Action(replyTo, "voz_audio", voice));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Voz falhou");
-            }
-            await SafeSendAsync(OutboundMessage.Action(replyTo, "voz_audio", voice));
         }, CancellationToken.None);
         lock (_voiceLock) _voiceChain = next;
     }

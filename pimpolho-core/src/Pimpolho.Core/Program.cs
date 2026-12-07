@@ -89,6 +89,13 @@ if (args.Contains("--testar-voz"))
     (voz as IDisposable)?.Dispose();
     return 0;
 }
+// Aquece a voz assim que o servidor sobe: o Piper carrega o modelo agora, e não na
+// primeira fala (que senão demora vários segundos a mais, principalmente acordando no Render).
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var voz = app.Services.GetRequiredService<ITextToSpeech>();
+    if (voz.Ready) _ = Task.Run(() => voz.SynthesizeAsync("Oi.", CancellationToken.None));
+});
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 
 app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt,

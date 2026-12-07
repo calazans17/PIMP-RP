@@ -172,3 +172,30 @@ public class VoiceWebSocketTests : IClassFixture<VoiceWebSocketTests.Factory>
         Assert.Equal("error", msgs[0]["type"]!.GetValue<string>());
     }
 }
+
+/// <summary>A fala é cortada pra voz começar logo.</summary>
+public class VoiceChunksTests
+{
+    [Fact]
+    public void Primeira_frase_sai_sozinha_e_o_resto_junto()
+    {
+        var chunks = VoiceChunks.Split("Oi! Tudo certo por aqui. Hoje tá sol.\nVamos brincar?");
+        Assert.Equal(["Oi!", "Tudo certo por aqui. Hoje tá sol. Vamos brincar?"], chunks);
+    }
+
+    [Fact]
+    public void Pedaco_longo_nao_passa_do_limite()
+    {
+        var frase = new string('a', 100) + ".";
+        var chunks = VoiceChunks.Split(string.Join(" ", Enumerable.Repeat(frase, 5)));
+        Assert.Equal(5, chunks.Count);  // dois juntos passariam de 180
+        Assert.All(chunks, c => Assert.True(c.Length <= 180));
+    }
+
+    [Fact]
+    public void Texto_sem_pontuacao_vira_um_pedaco()
+    {
+        Assert.Equal(["fala sem ponto"], VoiceChunks.Split("fala sem ponto"));
+        Assert.Empty(VoiceChunks.Split("   "));
+    }
+}

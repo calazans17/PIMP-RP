@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Minha voz ficou mais limpa (tirei o efeito robô; dá pra pôr de volta com /voz robo on) e começa mais rápido: falo a primeira frase enquanto preparo o resto.
 - 07/12/2026 — Não esqueço mais tudo quando o servidor reinicia: seu celular guarda uma cópia da minha memória e da nossa conversa recente e me devolve quando conecta. Aí eu retomo o assunto de onde parou.
 - 07/12/2026 — Posso me desenvolver: você pede uma mudança em mim, meu agente de código faz, os testes rodam e, se você mandar aplicar (e confirmar na tela), eu aplico em mim mesmo. Só aplico com os testes verdes. Depois é só me pedir pra atualizar.
 - 07/12/2026 — Modo ouvinte: fico escutando e respondo quando você me chama ("Pimpolho, ...") e para de falar; depois dá pra continuar a conversa uns 20 segundos sem repetir meu nome. Liga e desliga pelo botão Ouvir, por /ouvir ou me pedindo. E dá pra me pedir pra me atualizar.
