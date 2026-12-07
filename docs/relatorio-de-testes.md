@@ -12,6 +12,22 @@ Legenda: ✅ funcionou · ⚠️ funcionou com problema · ❌ não funcionou ·
 
 | # | Pendência | Pra quê | Status |
 |---|-----------|---------|--------|
+| P1 | Instalar o APK **uma última vez** | Depois disso tudo chega pelo botão **Atualizar** | [x] feito |
+| P5 | Token do GitHub no servidor com escrita (Contents e Pull requests: Read and write) | Auto-desenvolvimento | [x] feito — o chapéu (PR #3) foi o 1º teste real ✅ |
+| P7 | **Hoje à noite:** máquina grátis do Google (`deploy/google/LEIAME.md`) e `/core ...` no app | Servidor 24h, sem dormir e sem perder fila/memória | [ ] |
+| P8 | **Hoje à noite:** chave da voz do Google (`GOOGLE_TTS_KEY`) no Render e na máquina do Google | Voz natural e com emoção | [ ] |
+| P9 | Depois do P7: reserva automática (Google cai → Render) | Nunca ficar sem cérebro | [ ] (comigo) |
+| P2 | Depois do P7: mandar o trecho `tempos_ms` do `/health` | Ver onde ainda tem lentidão | [ ] |
+| P4 | Depois do P7: e-mail — conectar o Gmail no claude.ai e fazer `/login` no servidor | O conector do Gmail só funciona com login | [ ] |
+| P10 | Testar no aparelho: alarme/timer, tablet deitado (`/tela`), quarto nerd, chapéu (v41) | Confirmar no mundo real | [ ] |
+| P11 | Confirmar que o token do GitHub colado no chat lá atrás foi **revogado** | Segurança | [ ] |
+| P6 | Me passar `usuario/repo` do **inventário** e do **robô Shopee** | Pro Pimpolho mexer neles | [ ] |
+| P3 | (Opcional) Core no PC de casa (`deploy/casa/LEIAME.md`) | Reserva extra | [ ] |
+
+Ideias pra depois (não são pendências): alarme tocando com o app fechado (notificação do
+Android, precisa APK novo), casa inteligente pelo Home Assistant, base de acessórios.
+
+---|-----------|---------|--------|
 | P1 | Instalar o APK **uma última vez** (build do GitHub Actions "APK" mais recente) | É o APK que traz o sistema de atualização; depois disso as mudanças chegam pelo botão **Atualizar**, sem reinstalar | [x] feito (v22 → v24) |
 | P2 | Mandar o `/health` (abrir `https://pimpolho-core.onrender.com/health` no navegador e copiar o trecho `tempos_ms`) | Ver onde está a lentidão: ouvir, cérebro ou voz | [ ] |
 | P3 | Instalar o Core no PC de casa (`deploy/casa/LEIAME.md`) | Opcional agora (o Google substitui); fica como reserva extra | [ ] |
