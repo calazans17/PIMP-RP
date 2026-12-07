@@ -1,0 +1,25 @@
+# Pimpolho Core no PC de casa (Windows com Docker Desktop). Quem sobe é o instalar.ps1.
+# O celular chega aqui pelo Tailscale Funnel (HTTPS), então a porta só abre pro próprio PC.
+# Mesmo nome de projeto da VPS (deploy/oracle): o backup daqui restaura lá sem mudar nada.
+name: pimpolho
+
+services:
+  core:
+    build:
+      context: ../../pimpolho-core
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+      PIMPOLHO__BRAIN: assinatura
+      SPEECH__MODEL: base
+      Agent__GitHubRepos__pimpolho: calazans17/PIMP-RP
+    volumes:
+      - dados:/data             # memória, rotinas, avisos, projetos, modelo de voz
+      - claude:/root/.claude    # conversas e login do Claude Code
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  dados:
+  claude:

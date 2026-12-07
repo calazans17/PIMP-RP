@@ -1,4 +1,10 @@
-# Pimpolho na Oracle Cloud (grátis pra sempre)
+# Pimpolho numa VPS Linux (Oracle Cloud, Hostinger, Contabo...)
+
+Os passos 2 e 3 servem pra qualquer VPS com Ubuntu. A Oracle grátis exige conta
+corporativa (CNPJ) no Brasil; sem isso, uma VPS paga barata funciona igual.
+Veio do PC de casa? Depois do passo 3: `~/PIMP-RP/deploy/oracle/restaurar.sh ~/pimpolho-backup.tgz`.
+
+## Oracle Cloud (grátis pra sempre)
 
 Servidor seu, ligado 24h, sem dormir (o Render grátis dorme depois de 15 min),
 com 4 núcleos ARM e 24 GB de memória. O Pimpolho fica mais rápido, a voz usa um

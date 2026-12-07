@@ -206,7 +206,14 @@ Outras opções: `SubscriptionTimeoutSeconds`, `SubscriptionMaxTurns` (depois
 disso começa sessão nova), `SubscriptionIdleMinutes`, `TimeZone`
 (`America/Sao_Paulo`), `ClaudeCommand`.
 
-## Servidor próprio grátis (Oracle Cloud) — recomendado
+## PC de casa (Windows) — grátis, sem cartão
+
+Docker Desktop + Tailscale Funnel (endereço seguro pro celular achar o PC de
+qualquer lugar). Um comando no PowerShell instala tudo: ver
+[`deploy/casa/LEIAME.md`](../deploy/casa/LEIAME.md). Dá pra levar pra uma VPS
+depois com `backup.ps1` + `restaurar.sh`.
+
+## Servidor próprio (VPS Linux / Oracle Cloud)
 
 Ligado 24h, sem dormir, com disco guardado e 24 GB de memória: passo a passo em
 [`deploy/oracle/LEIAME.md`](../deploy/oracle/LEIAME.md). Um comando instala

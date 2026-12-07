@@ -1,5 +1,7 @@
 # Pimpolho Core no seu servidor (Oracle Cloud grátis ou qualquer Linux com Docker).
 # Quem sobe isso é o instalar.sh; os segredos ficam no arquivo .env (fora do git).
+name: pimpolho
+
 services:
   core:
     build:
