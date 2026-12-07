@@ -29,6 +29,10 @@ func _ready() -> void:
 		push_warning("Bus 'Record' não encontrado. Confira default_bus_layout.tres e as configurações de Audio > Bus no projeto.")
 		return
 
+	# O bus "Record" mandava o microfone pro alto-falante no volume cheio: microfone
+	# perto da caixa = microfonia (o chiado alto ao abrir o microfone). A gravação
+	# acontece no efeito, antes do volume, então dá pra zerar o som sem perder nada.
+	AudioServer.set_bus_volume_db(bus_idx, -80.0)
 	_effect = AudioServer.get_bus_effect(bus_idx, 0)
 	if _effect == null:
 		push_warning("Efeito AudioEffectRecord não encontrado no bus 'Record'.")

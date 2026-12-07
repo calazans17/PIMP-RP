@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Acabou o chiado ao abrir o microfone: eu tocava o seu microfone no alto-falante sem querer (microfonia).
 - 07/12/2026 — Ouço bem mais rápido: entendo um trecho curto de fala em bem menos tempo. No modo ouvinte não fico mais surdo enquanto penso se era comigo, e se você só me chamar ("Pimpolho?") eu já respondo na hora.
 - 07/12/2026 — Voz nova! No PC de casa eu falo com uma voz mais fofinha e calminha, nada de robô (o efeito robô ficou desligado; /voz robo on se der saudade).
 - 07/12/2026 — Minhas caixinhas ficaram bonitas: balão com rabinho apontando pra mim, painel no meio da tela com links que dá pra tocar e confirmação com botões grandes.

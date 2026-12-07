@@ -691,6 +691,9 @@ func _tone(seconds: float, amplitude: float, rate := 16000.0) -> PackedVector2Ar
 	return frames
 
 func _test_listener() -> void:
+	var record_bus := AudioServer.get_bus_index("Record")
+	_check("microfone não toca no alto-falante (sem microfonia)",
+		record_bus != -1 and AudioServer.get_bus_volume_db(record_bus) <= -60.0)
 	var listener := PimpolhoListener.new()
 	add_child(listener)
 	var got := []
