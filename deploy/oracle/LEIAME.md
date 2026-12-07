@@ -1,6 +1,6 @@
 # Pimpolho numa VPS Linux (Oracle Cloud, Hostinger, Contabo...)
 
-Os passos 2 e 3 servem pra qualquer VPS com Ubuntu. A Oracle grátis exige conta
+Os passos 2 e 3 servem pra qualquer VPS com Ubuntu. **Google Cloud grátis**: ver `deploy/google/LEIAME.md`. A Oracle grátis exige conta
 corporativa (CNPJ) no Brasil; sem isso, uma VPS paga barata funciona igual.
 Veio do PC de casa? Depois do passo 3: `~/PIMP-RP/deploy/oracle/restaurar.sh ~/pimpolho-backup.tgz`.
 

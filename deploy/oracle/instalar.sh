@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala o Pimpolho Core no servidor (Ubuntu da Oracle Cloud, ARM ou x86).
+# Instala o Pimpolho Core no servidor (Ubuntu: Google Cloud, Oracle, qualquer VPS; ARM ou x86).
 # Rode uma vez, logado por SSH:
 #   curl -fsSL https://raw.githubusercontent.com/calazans17/PIMP-RP/main/deploy/oracle/instalar.sh | bash
 # Ele pede os tokens (digitados não aparecem na tela) e no fim mostra o endereço e a senha pro app.
@@ -8,6 +8,20 @@ set -euo pipefail
 REPO_URL="https://github.com/calazans17/PIMP-RP.git"
 DIR="$HOME/PIMP-RP"
 KIT="$DIR/deploy/oracle"
+
+# Máquina pequena (ex: e2-micro grátis do Google, 1 GB): sem memória extra no
+# disco (swap) a construção do Docker trava por falta de memória.
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+if [ "$MEM_MB" -lt 2500 ] && ! swapon --show | grep -q .; then
+  echo "==> Máquina com ${MEM_MB} MB: criando 3 GB de memória extra no disco (swap)..."
+  sudo fallocate -l 3G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=3072
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile >/dev/null
+  sudo swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+  echo 'vm.swappiness=20' | sudo tee /etc/sysctl.d/99-pimpolho.conf >/dev/null
+  sudo sysctl -q -p /etc/sysctl.d/99-pimpolho.conf || true
+fi
 
 echo "==> Instalando Docker e git..."
 export DEBIAN_FRONTEND=noninteractive
@@ -41,12 +55,14 @@ if [ ! -f .env ]; then
     echo "PIMPOLHO__TOKEN=$SENHA"
     [ -n "$GH" ] && echo "GH_TOKEN=$GH"
     echo "DOMINIO=${IP//./-}.sslip.io"
+    # Pouca memória: modelo de voz (ouvido) leve.
+    if [ "$MEM_MB" -lt 2500 ]; then echo "SPEECH_MODEL=tiny"; fi
   } > .env
 fi
 
 DOMINIO="$(grep '^DOMINIO=' .env | cut -d= -f2)"
 export DOMINIO
-echo "==> Construindo e subindo (a 1ª vez demora uns 5-10 minutos)..."
+echo "==> Construindo e subindo (a 1ª vez demora uns 5-10 minutos; numa máquina pequena, até uns 30)..."
 sudo --preserve-env=DOMINIO docker compose up -d --build
 
 echo "==> Ligando a atualização automática (a cada 15 min puxa o main e reconstrói se mudou)..."
