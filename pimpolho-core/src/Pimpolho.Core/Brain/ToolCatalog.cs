@@ -23,7 +23,8 @@ public sealed class ToolCatalog
     public static readonly string[] Emotions =
         ["normal", "feliz", "confuso", "orgulhoso", "irritado", "triste", "assustado", "sonolento", "focado", "erro"];
 
-    public static readonly string[] AppCommands = ["ouvir_ligar", "ouvir_desligar", "atualizar"];
+    public static readonly string[] AppCommands = ["ouvir_ligar", "ouvir_desligar", "atualizar",
+        "servidor_principal", "servidor_reserva", "servidor_auto"];
     /// <summary>timer: daqui a X segundos; alarme/lembrete: num horário; cancelar: apaga.</summary>
     public static readonly string[] AlarmKinds = ["timer", "alarme", "lembrete", "cancelar"];
     public static readonly string[] Places = ["cama", "brinquedo", "centro", "esquerda", "direita"];
@@ -97,7 +98,9 @@ public sealed class ToolCatalog
         new ToolDefinition(
             "comando_app",
             "Comando pro próprio app: ouvir_ligar / ouvir_desligar (modo ouvinte, escuta contínua que responde " +
-            "quando ouve 'Pimpolho') ou atualizar (procura versão nova do app e reabre).",
+            "quando ouve 'Pimpolho'), atualizar (procura versão nova do app e reabre) ou servidor_principal / " +
+            "servidor_reserva / servidor_auto (qual cérebro o app usa: o principal, ex. PC de casa; a reserva, " +
+            "ex. nuvem; ou automático).",
             ToolLevel.Verde,
             Schema(new() { ["comando"] = Enum(AppCommands, "Comando.") }, "comando"),
             SendAction("comando_app")),

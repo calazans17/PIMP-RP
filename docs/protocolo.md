@@ -39,7 +39,7 @@ seção 3).
 | --- | --- | --- | --- |
 | `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
 | `backup` | `memoria` (lista de fatos), `conversa` (últimas trocas) | — | Não é ferramenta: o Core manda depois de cada resposta; o app guarda e devolve no `hello` (campo `backup`), pra memória sobreviver a um servidor que perdeu o disco. |
-| `comando_app` | `comando`: `ouvir_ligar`, `ouvir_desligar` ou `atualizar` | VERDE | Liga/desliga o modo ouvinte ou procura versão nova do app e reabre. |
+| `comando_app` | `comando`: `ouvir_ligar`, `ouvir_desligar`, `atualizar`, `servidor_principal`, `servidor_reserva` ou `servidor_auto` | VERDE | Liga/desliga o modo ouvinte, procura versão nova do app e reabre, ou escolhe o servidor (principal, reserva ou automático). |
 | `alarme` | `tipo` (`timer`, `alarme`, `lembrete`, `cancelar`), `segundos`, `horario` (HH:mm), `data` (dd/MM/yyyy), `texto` | VERDE | Marca no celular (fica em `user://alarmes.json` e toca com o app aberto, mesmo sem o Core). O app manda a lista em `status.alarmes`. |
 | `voz_audio` | `texto`, `audio` (WAV base64, opcional) | — | Não é ferramenta: o Core manda logo depois de um `falar` com `voz: "servidor"`, com a voz gerada pelo Piper, um por pedaço da fala (a 1ª frase vem sozinha pra tocar logo; o app toca em fila). Sem `audio`, fica só o balão |
 | `mostrar_emocao` | `emocao`, `segundos?` (1–30) | VERDE | Expressão temporária |

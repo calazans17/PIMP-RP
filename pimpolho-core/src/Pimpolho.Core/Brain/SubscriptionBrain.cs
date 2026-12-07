@@ -449,7 +449,7 @@ public sealed class SubscriptionMind : IDisposable
                 ["acao"] = Enum([.. ToolCatalog.Actions, "nenhuma"]),
                 ["lugar"] = Enum([.. ToolCatalog.Places, "nenhum"]),
                 ["comando_app"] = Enum([.. ToolCatalog.AppCommands, "nenhum"],
-                    "Só quando o dono pedir: ligar/desligar o modo ouvinte ou atualizar o app."),
+                    "Só quando o dono pedir: modo ouvinte, atualizar o app ou trocar de servidor."),
                 ["painel_titulo"] = new JsonObject { ["type"] = "string" },
                 ["painel_texto"] = new JsonObject { ["type"] = "string", ["description"] = "Só pra conteúdo longo (listas, passos, links). Senão, vazio." },
                 ["lembrar"] = new JsonObject { ["type"] = "string", ["description"] = "Um fato novo e duradouro sobre o dono pra guardar na memória, ou vazio." },
@@ -579,7 +579,9 @@ public static class SubscriptionPrompt
         - lugar: pra onde andar no quarto (cama, brinquedo, centro, esquerda, direita) ou "nenhum".
         - comando_app: ouvir_ligar / ouvir_desligar quando o dono pedir pra você ficar escutando (modo
           ouvinte: o app escuta direto e você responde quando ouvir seu nome) ou parar de escutar;
-          atualizar quando ele pedir pra você se atualizar (o app procura versão nova e reabre). Senão "nenhum".
+          atualizar quando ele pedir pra você se atualizar (o app procura versão nova e reabre);
+          servidor_reserva quando ele disser que vai desligar o PC (ou pedir pra usar a nuvem),
+          servidor_principal pra usar só o PC de casa, servidor_auto pra voltar ao automático. Senão "nenhum".
         - painel_titulo e painel_texto: quando a resposta precisar de mais que duas frases (passos, lista,
           resultados de pesquisa, links). Aí a fala é uma frase curta e o resto vai no painel.
         - lembrar: quando o dono contar algo duradouro sobre ele (nome, trabalho, gostos, metas, pessoas

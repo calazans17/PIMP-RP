@@ -109,6 +109,9 @@ func _ready() -> void:
 	print("\n=== 14. Tela em pé / deitada e quarto nerd ===")
 	_test_screen_layout()
 
+	print("\n=== 15. Servidor principal (PC) com reserva (nuvem) ===")
+	_test_server_fallback()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -838,3 +841,44 @@ func _test_screen_layout() -> void:
 	_check("/tela horizontal trava deitado", layout.mode == "horizontal")
 	room.chat._run_command("/tela " + before)
 	_check("/tela volta ao modo de antes", layout.mode == before)
+
+# ---------------------------------------------------------------------------
+# 15. PC de casa como principal, Render de reserva
+# ---------------------------------------------------------------------------
+func _test_server_fallback() -> void:
+	var c := PimpolhoBrainClient.new()
+	c.autoconnect = false
+	var saved := ConfigFile.new()
+	var had_config := saved.load(PimpolhoBrainClient.CONFIG_PATH) == OK
+	c.url = "wss://nuvem.exemplo/ws"
+	c.token = "senha-nuvem"
+	c.configure("wss://pc.exemplo/ws", "senha-pc")
+	_check("/core novo: o endereço antigo (nuvem) vira a reserva",
+		c.url == "wss://pc.exemplo/ws" and c.reserve_url == "wss://nuvem.exemplo/ws" and c.reserve_token == "senha-nuvem")
+	_check("começa no principal", c.active == "principal" and c.current_url() == "wss://pc.exemplo/ws")
+	c._on_attempt_failed()
+	_check("PC não respondeu: vai pra reserva com a senha dela",
+		c.active == "reserva" and c.current_url() == "wss://nuvem.exemplo/ws" and c.current_token() == "senha-nuvem")
+	c._on_attempt_failed()
+	_check("reserva também falhou: tenta o PC de novo", c.active == "principal")
+	c.set_server_mode("principal")
+	c._on_attempt_failed()
+	_check("modo só principal: não troca sozinho", c.active == "principal")
+	c.set_server_mode("reserva")
+	_check("modo só reserva: usa a nuvem", c.active == "reserva" and c.current_url() == "wss://nuvem.exemplo/ws")
+	c.set_server_mode("auto")
+	_check("voltar pro automático começa no principal", c.active == "principal")
+	_check("sem conexão não testa o principal", not c.should_probe(1000.0))
+	c.configure("wss://pc2.exemplo/ws", "x")
+	_check("trocar o principal mantém a reserva que já existia", c.reserve_url == "wss://nuvem.exemplo/ws")
+	c._socket.close()
+	c.free()
+	if had_config:
+		saved.save(PimpolhoBrainClient.CONFIG_PATH)  # devolve a configuração de antes do teste
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.CONFIG_PATH))
+
+	_check("comando_app servidor_auto é aceito", room.brain_actions.apply("comando_app", {"comando": "servidor_auto"}))
+	_check("comando_app inventado é recusado", not room.brain_actions.apply("comando_app", {"comando": "explodir"}))
+	room.chat._run_command("/servidor")
+	_check("/servidor mostra o modo e qual está em uso", room.chat.is_panel_visible() and "Modo" in room.chat._panel_text.text)

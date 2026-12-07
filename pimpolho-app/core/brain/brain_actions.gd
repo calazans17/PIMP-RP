@@ -109,7 +109,8 @@ func apply(name: String, args: Dictionary) -> bool:
 			return life_controller.command_action(str(args.get("acao", "")))
 		"comando_app":
 			var command := str(args.get("comando", ""))
-			if command not in ["ouvir_ligar", "ouvir_desligar", "atualizar"]:
+			if command not in ["ouvir_ligar", "ouvir_desligar", "atualizar", "servidor_principal",
+					"servidor_reserva", "servidor_auto"]:
 				return false
 			app_command.emit(command)
 			return true

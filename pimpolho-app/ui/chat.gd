@@ -10,6 +10,8 @@ extends CanvasLayer
 ## Comandos digitados (não vão pro cérebro):
 ##   /core ws://IP:5080/ws [token]   troca o endereço do Core (ex: celular -> PC)
 ##   /voz on | off                   liga/desliga a voz dele (o balão continua)
+##   /reserva wss://... [token]      servidor reserva (se o principal cair, usa ele)
+##   /servidor auto|pc|nuvem         automático, só o principal (PC) ou só a reserva
 ##   /reset                          começa a conversa do zero
 ##   /debug                          mostra/esconde o painel de números (HUD)
 ##   /ouvir [on | off]               modo ouvinte (escuta direto; responde quando ouve "Pimpolho")
@@ -375,6 +377,10 @@ func run_app_command(command: String) -> void:
 			get_tree().create_timer(0.1).timeout.connect(func(): set_listening_mode(true))
 		"ouvir_desligar":
 			set_listening_mode(false)
+		"servidor_principal", "servidor_reserva", "servidor_auto":
+			# Deixa ele terminar a fala no servidor de agora antes de trocar.
+			var mode := command.trim_prefix("servidor_")
+			get_tree().create_timer(4.0).timeout.connect(func(): brain_client.set_server_mode(mode))
 		"atualizar":
 			var updater := get_node_or_null("/root/Atualizador")
 			if updater != null and updater.enabled() and updater.pending_version == 0:
@@ -435,6 +441,18 @@ func _run_command(text: String) -> void:
 				return
 			brain_client.configure(parts[1], parts[2] if parts.size() > 2 else brain_client.token)
 			show_speech("Conectando em %s..." % parts[1], 3.0)
+		"/reserva":
+			if parts.size() < 2:
+				show_panel("Reserva", "Reserva: %s\nUso: /reserva wss://endereco/ws [senha]" %
+					(brain_client.reserve_url if brain_client.has_reserve() else "(nenhuma)"))
+				return
+			brain_client.configure_reserve(parts[1], parts[2] if parts.size() > 2 else "")
+			show_speech("Reserva configurada!", 2.5)
+		"/servidor":
+			var aliases := {"pc": "principal", "casa": "principal", "nuvem": "reserva", "render": "reserva"}
+			if parts.size() > 1:
+				brain_client.set_server_mode(aliases.get(parts[1], parts[1]))
+			show_panel("Servidor", server_description())
 		"/reset":
 			brain_client.reset_conversation()
 			show_speech("Esqueci a conversa. Do zero!", 2.5)
@@ -479,7 +497,7 @@ func _run_command(text: String) -> void:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
 
 # ---------------------------------------------------------------------------
 # Alarmes, timers e lembretes
@@ -546,10 +564,18 @@ func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):
 		print("🧠 Ação não aplicada: %s %s" % [name, args])
 
+## Texto do /servidor: qual está em uso e como está configurado.
+func server_description() -> String:
+	var modes := {"auto": "automático (principal, e a reserva se ele cair)", "principal": "só o principal",
+		"reserva": "só a reserva"}
+	return "Modo: %s\nEm uso agora: %s\nPrincipal: %s\nReserva: %s" % [
+		modes.get(brain_client.server_mode, brain_client.server_mode), brain_client.active,
+		brain_client.url, brain_client.reserve_url if brain_client.has_reserve() else "(nenhuma — use /reserva)"]
+
 func _on_connection_changed(connected: bool, brain_name: String) -> void:
 	if connected:
 		var stt := brain_client.stt_status
-		_status_label.text = brain_name
+		_status_label.text = brain_name + (" · reserva" if brain_client.active == "reserva" else "")
 		_status_label.tooltip_text = "Voz: %s" % (stt if stt != "" else "?")
 		_status_dot.add_theme_color_override("font_color", Color(0.45, 0.95, 0.55))
 	else:
