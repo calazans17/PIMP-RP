@@ -6,6 +6,8 @@ $Kit = $PSScriptRoot
 $Dir = Resolve-Path (Join-Path $Kit '..\..')
 $log = Join-Path $Kit 'atualizar.log'
 
+if (Test-Path (Join-Path $Kit 'pausado-jogo.flag')) { exit 0 }  # modo jogo: atualiza depois
+
 docker info *> $null
 if ($LASTEXITCODE -ne 0) { exit 0 }  # Docker ainda não abriu (PC acabou de ligar)
 

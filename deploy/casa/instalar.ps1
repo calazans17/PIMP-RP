@@ -45,6 +45,17 @@ if (-not (Has docker)) {
     Install 'Docker.DockerDesktop' 'Docker Desktop'
     $restart = $true
 }
+
+# Limite da máquina virtual do Docker (WSL2): sem isso ela pode pegar metade da RAM
+# e demora a devolver. 4 GB / 2 núcleos sobram pro Pimpolho e deixam o resto pros jogos.
+$wslconfig = Join-Path $env:USERPROFILE '.wslconfig'
+if (-not (Test-Path $wslconfig)) {
+    [IO.File]::WriteAllLines($wslconfig, @(
+        '[wsl2]', 'memory=4GB', 'processors=2', '', '[experimental]', 'autoMemoryReclaim=gradual'))
+    Write-Host '==> Limite do Docker: 4 GB de memória e 2 núcleos (vale depois de reiniciar).' -ForegroundColor Cyan
+} elseif (-not (Select-String -Path $wslconfig -Pattern '^\s*memory\s*=' -Quiet)) {
+    Write-Host "Você já tem um $wslconfig sem limite de memória; adicione 'memory=4GB' na seção [wsl2]." -ForegroundColor Yellow
+}
 if ($restart) {
     Write-Host ''
     Write-Host 'Docker Desktop instalado. Agora:' -ForegroundColor Yellow
@@ -120,6 +131,14 @@ $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 30)
 try {
     Register-ScheduledTask -TaskName 'Pimpolho - atualizar' -Action $action -Trigger $trigger -Force | Out-Null
+    # Modo jogo: pausa sozinho quando a placa de vídeo está ocupada, volta quando libera.
+    $jogo = Join-Path $Kit 'modo-jogo.ps1'
+    $jogoAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
+        -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$jogo`""
+    $jogoSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries
+    Register-ScheduledTask -TaskName 'Pimpolho - modo jogo' -Action $jogoAction `
+        -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Settings $jogoSettings -Force | Out-Null
+    Start-ScheduledTask -TaskName 'Pimpolho - modo jogo'
 } catch {
     Write-Host "Não consegui agendar a atualização automática ($($_.Exception.Message)). Rode atualizar.ps1 quando quiser." -ForegroundColor Yellow
 }

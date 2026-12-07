@@ -32,6 +32,12 @@ Precisa: Windows 10/11, 8 GB de memória ou mais (16 é folgado), uns 15 GB livr
 O instalador também deixa o PC **sem dormir quando está na tomada** (senão o
 Pimpolho dorme junto) e agenda a **atualização automática** a cada 30 min.
 
+E mais duas coisas pra não pesar nos jogos:
+- **Limite do Docker**: no máximo 4 GB de memória e 2 núcleos (arquivo `.wslconfig`).
+- **Modo jogo**: quando a placa de vídeo fica ocupada por 1 minuto (jogo), o Pimpolho
+  se pausa sozinho; 5 minutos depois de ela liberar, ele volta. Pausado, o app mostra
+  "acordando..." e as rotinas esperam. O registro fica em `modo-jogo.log`.
+
 Confira no Docker Desktop → Settings → General que **"Start Docker Desktop when you
 sign in"** está marcado.
 

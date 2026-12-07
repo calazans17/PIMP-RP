@@ -1,2 +1,4 @@
 .env
 pimpolho-backup*.tgz
+*.log
+pausado-jogo.flag
