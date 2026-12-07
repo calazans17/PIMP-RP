@@ -58,7 +58,10 @@ builder.Services.AddSingleton<ITextToSpeech>(sp => new PiperTextToSpeech(speechO
     sp.GetRequiredService<ILogger<PiperTextToSpeech>>()));
 builder.Services.AddHostedService<AgentWorker>();
 var repoNames = agentOptions.Repos.Keys.Concat(agentOptions.GitHubRepos.Keys).Distinct().ToList();
-builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore, emailSender));
+// Auto-desenvolvimento: com o agente ligado (GH_TOKEN), ele pode aplicar o pull request que fez em si mesmo.
+if (agentOptions.Enabled) builder.Services.AddSingleton<PullRequestMerger>();
+builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore,
+    emailSender, sp.GetService<PullRequestMerger>()));
 builder.Services.AddSingleton(new MemoryStore(Path.Combine(options.DataDir, "memoria.json")));
 builder.Services.AddSingleton<IClaudeProcessFactory, ClaudeProcessFactory>();
 builder.Services.AddSingleton(sp => new SubscriptionMind(

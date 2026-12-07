@@ -211,6 +211,7 @@ public sealed class ProjectAgent(AgentOptions options, ICommandRunner runner, IL
         - Se o projeto tem testes ou build, rode e deixe passando.
         - Não faça commit nem push: o agente faz isso depois, e o resultado vira um pull request.
         - Não mexa em segredos, chaves, arquivos .env nem em configuração de deploy.
+        - Se a pasta tiver um CLAUDE.md, siga as regras dele (o do Pimpolho diz onde fica cada coisa e o que não mexer).
         - Se o pedido estiver ambíguo, escolha o caminho mais simples e diga qual foi.
         - No fim, responda só com um resumo curto em português: o que mudou e como testar.
           Esse resumo vai na descrição do pull request.

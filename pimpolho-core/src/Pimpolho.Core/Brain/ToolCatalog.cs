@@ -40,7 +40,7 @@ public sealed class ToolCatalog
     public ToolDefinition? Find(string name) => _tools.GetValueOrDefault(name);
 
     public static ToolCatalog CreateDefault(ProjectQueue projects, IReadOnlyCollection<string>? repos = null,
-        RoutineStore? routines = null, Email.IEmailSender? email = null)
+        RoutineStore? routines = null, Email.IEmailSender? email = null, Agent.PullRequestMerger? merger = null)
     {
         repos ??= [];
         var projectProperties = new JsonObject
@@ -147,8 +147,27 @@ public sealed class ToolCatalog
     ];
         if (routines is not null) tools.AddRange(RoutineTools(routines));
         if (email is not null) tools.Add(EmailTool(email));
+        if (merger is not null) tools.Add(ApplyTool(merger));
         return new(tools);
     }
+
+    /// <summary>
+    /// Auto-desenvolvimento: aplica (merge) o pull request que o agente fez nele mesmo.
+    /// Sempre com confirmação na tela, e o merger só aceita com os testes do CI verdes.
+    /// </summary>
+    private static ToolDefinition ApplyTool(Agent.PullRequestMerger merger) => new(
+        "aplicar_projeto",
+        "Aplica (merge no main) uma mudança pronta do agente de código, quando o dono pedir ('pode aplicar'). " +
+        "Só entra com os testes verdes; depois o app se atualiza.",
+        ToolLevel.Amarelo,
+        Schema(new() { ["titulo"] = Str(80, "Título do pedido a aplicar (vazio = o mais recente pronto).") }, "titulo"),
+        async (args, sink, ct) =>
+        {
+            var outcome = await merger.ApplyAsync(args["titulo"]?.GetValue<string>(), ct);
+            await sink.SendActionAsync("falar", new JsonObject { ["texto"] = outcome.Message }, ct);
+            return outcome.Message;
+        },
+        ConfirmTitle: "Aplicar essa mudança no Pimpolho?");
 
     /// <summary>Enviar e-mail: sempre passa pela confirmação na tela (ler fica com o próprio Claude Code).</summary>
     private static ToolDefinition EmailTool(Email.IEmailSender sender) => new(

@@ -333,6 +333,9 @@ public sealed class SubscriptionMind : IDisposable
             await Call(sink, "pedir_projeto", args, ct);  // AMARELO: o dono confirma na tela
         }
 
+        if (_repos.Count > 0 && Str(reply, "aplicar_projeto") is { } apply)
+            await Call(sink, "aplicar_projeto", new() { ["titulo"] = apply.Length > 80 ? apply[..80] : apply }, ct);  // AMARELO
+
         if (_routines is not null && reply["rotina_nova"] is JsonObject routine
             && Str(routine, "nome") is { } name && Str(routine, "horario") is { } time
             && Str(routine, "pedido") is { } request)
@@ -428,6 +431,13 @@ public sealed class SubscriptionMind : IDisposable
             ["required"] = new JsonArray("fala", "emocao", "acao", "lugar"),
             ["additionalProperties"] = false,
         };
+        if (repos.Count > 0)
+            ((JsonObject)schema["properties"]!)["aplicar_projeto"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = "Só quando o dono pedir pra aplicar uma mudança pronta (pull request do agente): " +
+                                  "o título dela. Senão, vazio.",
+            };
         if (routines)
         {
             var props = (JsonObject)schema["properties"]!;
@@ -545,6 +555,13 @@ public static class SubscriptionPrompt
         pedido_projeto, só quando o dono pedir isso de forma explícita. Ele confirma na tela; aí o agente de
         código trabalha numa cópia isolada e o resultado volta como pull request (ou repositório novo) que
         ele revisa. Mensagens com <projetos> mostram o andamento: avise quando algo ficar pronto ou falhar.
+
+        Você pode se desenvolver: pedido de mudança em você mesmo vai pro repositório 'pimpolho'. Quando
+        o pull request ficar pronto (pr_aberto), conte o que mudou e pergunte se pode aplicar. Se o dono
+        disser que sim ("pode aplicar", "manda ver"), preencha aplicar_projeto com o título; ele confirma
+        na tela e a mudança só entra com os testes verdes (senão você explica o motivo). Depois de
+        aplicada, a versão nova do app fica pronta em uns dez minutos: você avisa e, se ele pedir,
+        usa comando_app atualizar.
         """;
 
     public const string RoutinesText = """

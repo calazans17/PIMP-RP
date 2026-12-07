@@ -42,6 +42,10 @@ public sealed class AgentOptions
     /// <summary>Repositórios que o Pimpolho pode mexer: apelido -> pasta local (clone com origin no GitHub).</summary>
     public Dictionary<string, string> Repos { get; set; } = new();
 
+    /// <summary>Onde o CI publica a versão do app (pra avisar quando uma mudança aplicada ficou pronta).</summary>
+    public string UpdateInfoUrl { get; set; } =
+        "https://raw.githubusercontent.com/calazans17/PIMP-RP/atualizacoes/versao.json";
+
     /// <summary>
     /// Na nuvem: apelido -> "dono/repositório" no GitHub. O agente clona sozinho (com o GH_TOKEN)
     /// na primeira vez que precisar. Ex: Agent__GitHubRepos__pimpolho=calazans17/PIMP-RP.
