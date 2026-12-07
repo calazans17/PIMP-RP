@@ -12,7 +12,7 @@ Legenda: ✅ funcionou · ⚠️ funcionou com problema · ❌ não funcionou ·
 
 | # | Pendência | Pra quê | Status |
 |---|-----------|---------|--------|
-| P1 | Instalar o APK **uma última vez** (build do GitHub Actions "APK" mais recente) | É o APK que traz o sistema de atualização; depois disso as mudanças chegam pelo botão **Atualizar**, sem reinstalar | [ ] |
+| P1 | Instalar o APK **uma última vez** (build do GitHub Actions "APK" mais recente) | É o APK que traz o sistema de atualização; depois disso as mudanças chegam pelo botão **Atualizar**, sem reinstalar | [x] feito (v22 → v24) |
 | P2 | Mandar o `/health` (abrir `https://pimpolho-core.onrender.com/health` no navegador e copiar o trecho `tempos_ms`) | Ver onde está a lentidão: ouvir, cérebro ou voz | [ ] |
 | P3 | Instalar o Core no PC de casa (`deploy/casa/LEIAME.md`) | Servidor 24h grátis, mais rápido que o Render e sem dormir | [ ] |
 | P4 | E-mail: conectar o Gmail no claude.ai e fazer o `/login` no PC de casa (passo "E-mail" do LEIAME) | O conector do Gmail só funciona com login, não com o token | [ ] (depende do P3) |
