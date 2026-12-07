@@ -607,6 +607,19 @@ func _test_voice() -> void:
 	_check("fila tem limite", client.send_user_message("demais", {}) == "")
 	client.drop_pending()
 	_check("drop_pending esvazia a fila", not client.has_pending())
+	# Tela acendeu: com o socket caído, reconecta na hora (sem esperar a espera crescente).
+	var old_auto := client.autoconnect
+	var old_url := client.url
+	client.autoconnect = true
+	client.url = "ws://"  # inválido: não abre conexão de verdade
+	client._was_open = true
+	client._retry_at = 999999.0
+	client._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_check("app voltou ao primeiro plano: registra a queda e tenta reconectar",
+		not client._was_open and client._retry_at < 999999.0)
+	client.autoconnect = old_auto
+	client.url = old_url
+
 	room.brain_actions.begin_turn("t1")
 	chat._on_connection_changed(false, "")
 	_check("conexão caiu no meio da resposta: para de pensar", not room.brain_actions.is_waiting()
