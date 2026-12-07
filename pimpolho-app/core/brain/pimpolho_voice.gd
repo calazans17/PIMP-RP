@@ -68,13 +68,14 @@ func speak(text: String) -> void:
 		return
 	DisplayServer.tts_speak(text, voice_id, volume, pitch, rate, 0, true)
 
+## A próxima fala vem com áudio do Core: não usa a voz do celular pra ela.
+func expect_server_audio() -> void:
+	_skip_next_tts = true
+
 ## Toca a fala que o Core gerou (Piper), passando pelo bus "Robo".
 func play_wav(wav: PackedByteArray) -> void:
 	var stream := wav_from_bytes(wav)
-	if stream == null:
-		return
-	_skip_next_tts = true
-	if not enabled:
+	if stream == null or not enabled:
 		return
 	stop()
 	_player.stream = stream

@@ -28,6 +28,7 @@ public sealed class SubscriptionMind : IDisposable
     private readonly IReadOnlyList<string> _repos;
     private readonly RoutineStore? _routines;
     private readonly bool _email;
+    private readonly Timings? _timings;
     private readonly ILogger _logger;
     private readonly string _workDir;
     private readonly string _sessionFile;
@@ -40,8 +41,9 @@ public sealed class SubscriptionMind : IDisposable
 
     public SubscriptionMind(IClaudeProcessFactory processes, ToolExecutor executor, PimpolhoOptions options,
         MemoryStore memory, IReadOnlyList<string> repos, ILogger logger, RoutineStore? routines = null,
-        bool email = false)
+        bool email = false, Timings? timings = null)
     {
+        _timings = timings;
         _routines = routines;
         _email = email;
         _processes = processes;
@@ -90,6 +92,7 @@ public sealed class SubscriptionMind : IDisposable
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var (reply, problem) = await AskTurnAsync(await BuildMessageAsync(turn, sink, ct), newTurn: true, ct);
         _logger.LogInformation("Resposta do Claude Code em {Ms} ms", clock.ElapsedMilliseconds);
+        _timings?.Record("cerebro", clock.ElapsedMilliseconds);
 
         if (reply is null)
         {

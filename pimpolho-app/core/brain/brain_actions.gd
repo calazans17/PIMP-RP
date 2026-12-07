@@ -10,8 +10,10 @@ class_name PimpolhoBrainActions
 ## (ação fazer_acao "acordar").
 
 signal speech(text: String, seconds: float)
-## Áudio da fala gerado no Core (WAV). Sai ANTES do speech, pra Voice tocar
-## ele em vez da voz do celular.
+## A voz desta fala vem do Core (Piper): a Voice não usa a voz do celular.
+## Sai ANTES do speech.
+signal voice_expected
+## Áudio da fala gerado no Core (WAV).
 signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
 
@@ -76,9 +78,19 @@ func apply(name: String, args: Dictionary) -> bool:
 	match name:
 		"falar":
 			var audio := str(args.get("audio", ""))
+			if audio != "" or str(args.get("voz", "")) == "servidor":
+				voice_expected.emit()
 			if audio != "":
 				voice_audio.emit(Marshalls.base64_to_raw(audio))
 			_say(str(args.get("texto", "")))
+			return true
+		"voz_audio":
+			# O texto já apareceu no balão; agora chega o áudio dele.
+			# Sem áudio (o Core não conseguiu gerar a tempo): fica só no balão. Não troca
+			# pra voz do celular, que é outra voz: o Pimpolho tem uma voz só.
+			var wav := str(args.get("audio", ""))
+			if wav != "":
+				voice_audio.emit(Marshalls.base64_to_raw(wav))
 			return true
 		"mostrar_emocao":
 			var key := str(args.get("emocao", "")).to_lower()

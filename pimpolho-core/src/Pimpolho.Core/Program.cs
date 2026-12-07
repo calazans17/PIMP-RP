@@ -30,6 +30,8 @@ builder.Services.AddSingleton(agentOptions);
 builder.Services.AddSingleton<ICommandRunner, ProcessRunner>();
 builder.Services.AddSingleton<ProjectAgent>();
 builder.Services.AddSingleton<SessionHub>();
+var timings = new Timings();
+builder.Services.AddSingleton(timings);
 // Avisos (resultado de rotinas e projetos): vão pro app se ele estiver aberto, senão esperam ele conectar.
 builder.Services.AddSingleton(sp => new NoticeBoard(Path.Combine(options.DataDir, "avisos"),
     sp.GetRequiredService<SessionHub>(), sp.GetRequiredService<ILogger<NoticeBoard>>()));
@@ -62,7 +64,7 @@ builder.Services.AddSingleton<IClaudeProcessFactory, ClaudeProcessFactory>();
 builder.Services.AddSingleton(sp => new SubscriptionMind(
     sp.GetRequiredService<IClaudeProcessFactory>(), sp.GetRequiredService<ToolExecutor>(), options,
     sp.GetRequiredService<MemoryStore>(), repoNames, sp.GetRequiredService<ILoggerFactory>().CreateLogger<SubscriptionMind>(),
-    routineStore, options.Email));
+    routineStore, options.Email, timings));
 builder.Services.AddSingleton<ToolExecutor>();
 builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
@@ -80,6 +82,8 @@ app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent
     agent = agent.Enabled,
     email = options.Email,
     voz = tts.Ready,
+    modelo = options.SubscriptionModel,
+    tempos_ms = timings.Snapshot(),
     sessions = hub.Count,
     spent_today_usd = spend.SpentToday,
     daily_budget_usd = spend.DailyBudget,
@@ -94,7 +98,7 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
         return;
     }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech, tts);
+    var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech, tts, timings);
     var id = hub.Add(session);
     try
     {

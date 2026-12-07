@@ -70,6 +70,7 @@ func setup() -> void:
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
 	if voice != null:
+		brain_actions.voice_expected.connect(voice.expect_server_audio)
 		brain_actions.voice_audio.connect(voice.play_wav)
 		brain_actions.speech.connect(func(text, _s): voice.speak(text))
 	if voice_recorder != null:

@@ -16,7 +16,8 @@ namespace Pimpolho.Core.Sessions;
 /// </summary>
 public sealed class BrainSession(
     WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
-    ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null) : IActionSink
+    ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null, Timings? timings = null)
+    : IActionSink
 {
     /// <summary>30 s de voz a 16 kHz em base64 cabem com folga.</summary>
     public const int MaxMessageBytes = 4 * 1024 * 1024;
@@ -131,7 +132,9 @@ public sealed class BrainSession(
         var maxSamples = (speech?.MaxSeconds ?? 30) * AudioConvert.WhisperRate;
         if (samples.Length > maxSamples) samples = samples[..maxSamples];
 
+        var listening = System.Diagnostics.Stopwatch.StartNew();
         var text = samples.Length < AudioConvert.WhisperRate / 4 ? "" : await stt.TranscribeAsync(samples, ct);
+        timings?.Record("ouvir", listening.ElapsedMilliseconds);
         await SendAsync(OutboundMessage.Transcript(msg.Id, text), ct);
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -167,26 +170,45 @@ public sealed class BrainSession(
         }
     }
 
-    public async Task SendActionAsync(string name, JsonObject args, CancellationToken ct) =>
-        await SendAsync(OutboundMessage.Action(_currentReplyTo, name, await WithVoiceAsync(name, args, ct)), ct);
+    public Task SendActionAsync(string name, JsonObject args, CancellationToken ct) =>
+        SendWithVoiceAsync(_currentReplyTo, name, args, ct);
 
     /// <summary>Ação que não responde a nenhuma mensagem (ex: aviso do agente de código).</summary>
-    public async Task SendSpontaneousActionAsync(string name, JsonObject args, CancellationToken ct)
-    {
-        if (_authenticated)
-            await SendAsync(OutboundMessage.Action(null, name, await WithVoiceAsync(name, args, ct)), ct);
-    }
+    public Task SendSpontaneousActionAsync(string name, JsonObject args, CancellationToken ct) =>
+        _authenticated ? SendWithVoiceAsync(null, name, args, ct) : Task.CompletedTask;
 
-    /// <summary>"falar" leva junto o áudio da voz do Pimpolho (WAV em base64), quando o servidor tem o Piper.</summary>
-    private async Task<JsonObject> WithVoiceAsync(string name, JsonObject args, CancellationToken ct)
+    /// <summary>
+    /// "falar" sai NA HORA (balão, emoção e o resto não esperam) marcado com voz=servidor;
+    /// o áudio da voz (Piper) vem logo depois numa ação "voz_audio". Se a voz falhar, a
+    /// "voz_audio" vem sem áudio e o app fala com a voz do celular.
+    /// </summary>
+    private async Task SendWithVoiceAsync(string? replyTo, string name, JsonObject args, CancellationToken ct)
     {
         if (name != "falar" || tts is not { Ready: true } || args["texto"]?.ToString() is not { Length: > 0 } text)
-            return args;
-        var wav = await tts.SynthesizeAsync(text, ct);
-        if (wav is null) return args;
-        var withAudio = (JsonObject)args.DeepClone();
-        withAudio["audio"] = Convert.ToBase64String(wav);
-        return withAudio;
+        {
+            await SendAsync(OutboundMessage.Action(replyTo, name, args), ct);
+            return;
+        }
+        var marked = (JsonObject)args.DeepClone();
+        marked["voz"] = "servidor";
+        await SendAsync(OutboundMessage.Action(replyTo, name, marked), ct);
+
+        _ = Task.Run(async () =>
+        {
+            var voice = new JsonObject { ["texto"] = text };
+            try
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var wav = await tts.SynthesizeAsync(text, CancellationToken.None);  // o Piper tem limite próprio (20 s)
+                timings?.Record("voz", clock.ElapsedMilliseconds);
+                if (wav is not null) voice["audio"] = Convert.ToBase64String(wav);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Voz falhou");
+            }
+            await SafeSendAsync(OutboundMessage.Action(replyTo, "voz_audio", voice));
+        }, CancellationToken.None);
     }
 
     public async Task<bool> RequestConfirmationAsync(string title, string summary, CancellationToken ct)

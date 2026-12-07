@@ -38,6 +38,7 @@ seção 3).
 | name | args | Nível | No Godot |
 | --- | --- | --- | --- |
 | `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
+| `voz_audio` | `texto`, `audio` (WAV base64, opcional) | — | Não é ferramenta: o Core manda logo depois de um `falar` com `voz: "servidor"`, com a voz gerada pelo Piper. Sem `audio`, fica só o balão |
 | `mostrar_emocao` | `emocao`, `segundos?` (1–30) | VERDE | Expressão temporária |
 | `ir_ate` | `lugar`: cama, brinquedo, centro, esquerda, direita | VERDE | Anda até lá |
 | `fazer_acao` | `acao`: dormir, acordar, brincar, bocejar, olhar_em_volta, gesto | VERDE | Usa o Life System |
