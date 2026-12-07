@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Agora, quando a tela do celular acende, eu reconecto sozinho com o servidor. Chega de ficar "sem Core" depois de deixar o celular dormir.
+
 - 07/12/2026 — Ganhei um chapéu! Uma cartola escura com fita vermelha, desenhada na minha cabeça no quarto. Ela vira de lado junto comigo quando eu ando.
 
 - 07/12/2026 — Quarto nerd: escrivaninha com dois monitores (código na tela, cursor piscando), PC com luz RGB, pôster espacial, foguete e cubo mágico na estante e fita de LED. E agora funciono com a tela deitada (tablet na estante): aparece mais quarto dos lados, com estante de livros, puff, quadro branco e meu servidorzinho piscando. Em tablet eu giro sozinho; /tela auto, vertical ou horizontal pra travar.
