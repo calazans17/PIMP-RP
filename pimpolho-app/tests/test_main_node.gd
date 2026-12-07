@@ -306,9 +306,15 @@ func _test_sleep_cycle() -> void:
 	var arrived := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.SLEEPING, 10.0)
 	_check("chegou na cama e entrou em Sleeping", arrived)
 	_check("_traveling_to_object volta a false ao chegar", not life_controller._traveling_to_object)
+	_check("dormindo na cama: pose de dormir com cobertor por cima", pimpolho._is_sleeping_pose
+		and bed.get_node("Cover").visible and pimpolho.sleeping_bed == bed)
+	var dimmed := await _wait_until(func(): return pimpolho._night != null and pimpolho._night.color.v < 0.9, 3.0)
+	_check("dormindo: o quarto escurece", dimmed)
 
 	var woke := await _wait_until(func(): return state_machine.current_state == PimpolhoState.State.IDLE, 10.0)
 	_check("acordou sozinho (voltou pra IDLE)", woke)
+	var uncovered := await _wait_until(func(): return not bed.get_node("Cover").visible and pimpolho._night.color == Color.WHITE, 5.0)
+	_check("acordou: tira o cobertor e acende a luz", uncovered and not pimpolho._is_sleeping_pose)
 	_check("Bed foi liberada ao acordar", not bed.is_occupied)
 	_check("_current_bed voltou a null", life_controller._current_bed == null)
 	_check("_current_target voltou a null", life_controller._current_target == null)
@@ -379,10 +385,14 @@ func _test_play_cycle_and_bugfix() -> void:
 			tick_interference = true
 	_check("BUGFIX: _on_tick() chamado durante viagem+brincadeira NUNCA consultou o cérebro de novo",
 		not tick_interference)
+	var playing := await _wait_until(func(): return pimpolho._is_playing_pose, 5.0)
+	_check("brincando: carinha feliz", playing and pimpolho.current_emotion == PimpolhoEmotion.Emotion.HAPPY)
 
 	var finished := await _wait_until(func(): return not life_controller._traveling_to_object, 10.0)
 	_check("brincadeira terminou (viagem + interaction_duration completos)", finished)
 	_check("Toy foi liberado ao terminar de brincar", not toy.is_occupied)
+	_check("parou de brincar: volta a expressão normal", not pimpolho._is_playing_pose
+		and pimpolho.current_emotion != PimpolhoEmotion.Emotion.HAPPY)
 	# -60 de on_play() é parcialmente compensado pela subida ambiente de
 	# curiosity (acordado, não explorando) durante o tempo de viagem+espera —
 	# por isso a margem é folgada (35), não os 60 exatos: o que importa aqui é

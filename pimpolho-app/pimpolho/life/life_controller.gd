@@ -278,7 +278,7 @@ func _go_play_with(toy: InteractiveObject, commanded := false) -> void:
 		# visuais chamados pelo EXECUTOR, do mesmo jeito que `yawn()`/
 		# `blink()` já eram — o Decision System continua sem saber que isso
 		# existe.
-		_pimpolho.start_playing()
+		_pimpolho.start_playing(toy)
 		toy.play_interaction_feedback()
 		get_tree().create_timer(toy.interaction_duration).timeout.connect(func():
 			_traveling_to_object = false
@@ -384,6 +384,7 @@ func _go_to_sleep(commanded := false) -> void:
 		_traveling_to_object = false
 		if _can_finish_plan(commanded):
 			print("😴 Deitou na %s e foi dormir." % bed.display_name)
+			_pimpolho.sleeping_bed = bed
 			_state_machine.change_state(PimpolhoState.State.SLEEPING)
 		else:
 			# Mudou de plano no meio do caminho (ex: usuário apareceu) — larga

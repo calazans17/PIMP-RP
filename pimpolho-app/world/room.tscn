@@ -43,14 +43,22 @@ position = Vector2(0, -68)
 texture = ExtResource("11")
 
 [node name="InteractionPoint" type="Marker2D" parent="InteractiveObjects/Bed"]
-position = Vector2(-10, -20)
+position = Vector2(0, -152)
+
+[node name="Cover" type="Sprite2D" parent="InteractiveObjects/Bed"]
+visible = false
+z_index = 2
+position = Vector2(45, -79)
+texture = ExtResource("11")
+region_enabled = true
+region_rect = Rect2(96, 32, 154, 50)
 
 [node name="Toy" type="Node2D" parent="InteractiveObjects"]
 position = Vector2(560, 1040)
 script = ExtResource("5")
 need = 1
 display_name = "Brinquedo"
-interaction_duration = 5.0
+interaction_duration = 8.0
 
 [node name="Sprite2D" type="Sprite2D" parent="InteractiveObjects/Toy"]
 position = Vector2(0, -32)

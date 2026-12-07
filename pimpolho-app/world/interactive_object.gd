@@ -54,6 +54,44 @@ func interaction_position() -> Vector2:
 		return _interaction_point.global_position
 	return global_position
 
+## Cobertor (nó "Cover", opcional): desenhado POR CIMA do Pimpolho quando ele
+## dorme, pra parecer que ele está debaixo das cobertas.
+func set_covered(on: bool) -> void:
+	var cover := get_node_or_null("Cover") as CanvasItem
+	if cover == null:
+		return
+	if on:
+		cover.visible = true
+		cover.modulate.a = 0.0
+	var t := create_tween()
+	t.tween_property(cover, "modulate:a", 1.0 if on else 0.0, 0.4)
+	if not on:
+		t.tween_callback(func(): cover.visible = false)
+
+## Levou um "bote" do Pimpolho: o desenho quica pra cima girando pro lado
+## `direction` (1 = direita, -1 = esquerda) e cai espremendo.
+var _knock_tween: Tween
+
+func knock(direction: float = 1.0) -> void:
+	var art := get_node_or_null("Sprite2D") as Node2D
+	if art == null:
+		return
+	if _knock_tween != null and _knock_tween.is_valid():
+		_knock_tween.kill()
+	var base_y := art.position.y if not art.has_meta("base_y") else float(art.get_meta("base_y"))
+	art.set_meta("base_y", base_y)
+	_knock_tween = create_tween()
+	_knock_tween.tween_property(art, "position:y", base_y - 36.0, 0.22)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_knock_tween.parallel().tween_property(art, "rotation_degrees", direction * 25.0, 0.22)
+	_knock_tween.tween_property(art, "position:y", base_y, 0.2)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_knock_tween.parallel().tween_property(art, "rotation_degrees", 0.0, 0.2)
+	_knock_tween.tween_property(art, "position:y", base_y - 10.0, 0.1)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_knock_tween.tween_property(art, "position:y", base_y, 0.1)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
 func occupy() -> void:
 	is_occupied = true
 

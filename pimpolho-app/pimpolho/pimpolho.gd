@@ -139,75 +139,187 @@ func play_recorded_voice(stream: AudioStream) -> void:
 	voice_playback.stream = stream
 	voice_playback.play()
 
-## Deita: para a flutuação/balanço normais (senão eles continuam disputando
-## `position:y`/`rotation_degrees` do sprite por baixo) e tomba o sprite de
-## lado (reaproveita a mesma propriedade que `_look` já usa pra "olhar" —
-## sem sprite próprio deitado ainda, girar o sprite existente é o jeito mais
-## simples e 100% reversível de ler como "deitado" sem redesenhar nada).
-## Depois de assentar, troca pra uma "respiração" lenta (pulso de escala) em
-## loop — é o que faz dar pra reconhecer "ele tá dormindo" só de olhar pra
-## tela, sem precisar abrir o HUD. A expressão (Sonolento) já é tratada por
-## `_on_state_changed` separadamente — esta função só cuida do CORPO.
+## Cama onde ele vai dormir (o life_controller avisa antes de mudar pra
+## Sleeping). Com cama: fica sentadinho no colchão, com o cobertor da cama
+## por cima do corpo. Sem cama (dormiu onde estava): deita de lado no chão.
+var sleeping_bed: Node2D = null
+
+## Escurece o quarto enquanto ele dorme (só o quarto: chat e HUD ficam claros).
+var _night: CanvasModulate
+var _night_tween: Tween
+var _zzz_timer: Timer
+var _shuffle_timer: Timer
+var _shuffle_side := false
+const NIGHT_COLOR := Color(0.55, 0.58, 0.78)
+
+## Dormir: para os outros balanços (que brigam pelas mesmas propriedades do
+## sprite), se ajeita na cama, puxa o cobertor, apaga a luz e começa a
+## respirar devagar. "Z"s sobem da cabeça e de vez em quando ele se mexe no
+## sono. A expressão (Sonolento) vem de `_on_state_changed`.
 func _enter_sleep_pose() -> void:
 	if _is_sleeping_pose:
 		return
 	_is_sleeping_pose = true
-	if _float_tween != null and _float_tween.is_valid():
-		_float_tween.kill()
-	if _walk_bob_tween != null and _walk_bob_tween.is_valid():
-		_walk_bob_tween.kill()
-	if _look_tween != null and _look_tween.is_valid():
-		_look_tween.kill()
-	if _settle_tween != null and _settle_tween.is_valid():
-		# Chegou na cama e foi dormir no MESMO instante que termina de andar
-		# (caminho comum): o "assentar" do fim do walk_bob ainda podia estar
-		# correndo por cima das mesmas propriedades (position:y/rotation) que
-		# a pose de dormir vai usar agora — mata ele aqui pra não brigarem.
-		_settle_tween.kill()
-	if _play_tween != null and _play_tween.is_valid():
-		# Defensivo: na teoria "brincando" e "dormindo" nunca acontecem ao
-		# mesmo tempo (quem controla isso é o life_controller), mas como os
-		# dois mexem nas mesmas propriedades do sprite, melhor garantir.
-		_play_tween.kill()
-	if _sleep_tween != null and _sleep_tween.is_valid():
-		_sleep_tween.kill()
+	for t in [_float_tween, _walk_bob_tween, _look_tween, _settle_tween, _play_tween, _sleep_tween]:
+		if t != null and t.is_valid():
+			t.kill()
+	_is_playing_pose = false
+	var in_bed := sleeping_bed != null and is_instance_valid(sleeping_bed)
 	_sleep_tween = create_tween()
 	_sleep_tween.set_parallel(true)
-	_sleep_tween.tween_property(sprite, "rotation_degrees", _base_rotation + 90.0, 0.4)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_sleep_tween.tween_property(sprite, "position:y", _base_sprite_y + 8.0, 0.4)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if in_bed:
+		# Sentadinho no colchão, cabeça pendendo pro travesseiro.
+		_sleep_tween.tween_property(sprite, "rotation_degrees", _base_rotation - 8.0, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_sleep_tween.tween_property(sprite, "position:y", _base_sprite_y + 4.0, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_sleep_tween.tween_property(sprite, "scale", Vector2(0.82, 0.82), 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		if sleeping_bed.has_method("set_covered"):
+			sleeping_bed.set_covered(true)
+	else:
+		# Sem cama: deita de lado onde estiver.
+		_sleep_tween.tween_property(sprite, "rotation_degrees", _base_rotation - 80.0, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_sleep_tween.tween_property(sprite, "position:y", _base_sprite_y + 24.0, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_sleep_tween.chain().tween_callback(_start_sleep_breathing)
+	_set_night(true)
+	_start_sleep_timers()
 
-## Pulso de escala bem lento no sprite já deitado — lê como "respirando" sem
-## precisar de um sprite animado novo. Fica em loop até `_exit_sleep_pose`
-## matar o tween (ao acordar).
+## Respiração lenta: o corpo "enche" e "esvazia" (escala) e sobe um tiquinho.
 func _start_sleep_breathing() -> void:
+	if not _is_sleeping_pose:
+		return
+	var base := sprite.scale
+	var y := sprite.position.y
 	_sleep_tween = create_tween().set_loops()
-	_sleep_tween.tween_property(sprite, "scale:y", 0.95, 1.6)\
+	_sleep_tween.tween_property(sprite, "scale", base * Vector2(1.03, 0.95), 1.8)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_sleep_tween.tween_property(sprite, "scale:y", 1.0, 1.6)\
+	_sleep_tween.parallel().tween_property(sprite, "position:y", y + 2.0, 1.8)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_sleep_tween.tween_property(sprite, "scale", base, 1.8)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_sleep_tween.parallel().tween_property(sprite, "position:y", y, 1.8)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
-## Levanta: desfaz a pose de dormir (rotação/posição/escala voltam ao normal)
-## e só então religa a flutuação de sempre — chamado pelo `_on_state_changed`
-## em qualquer troca de estado que SAIA de Sleeping (acordou sozinho, ou foi
-## interrompido no meio do sono por alguém aparecer).
+func _start_sleep_timers() -> void:
+	if _zzz_timer == null:
+		_zzz_timer = Timer.new()
+		_zzz_timer.wait_time = 1.7
+		_zzz_timer.timeout.connect(_spawn_z)
+		add_child(_zzz_timer)
+		_shuffle_timer = Timer.new()
+		_shuffle_timer.one_shot = true
+		_shuffle_timer.timeout.connect(_sleep_shuffle)
+		add_child(_shuffle_timer)
+	_zzz_timer.start()
+	_shuffle_timer.start(randf_range(7.0, 12.0))
+	_spawn_z()
+
+func _stop_sleep_timers() -> void:
+	if _zzz_timer != null:
+		_zzz_timer.stop()
+		_shuffle_timer.stop()
+
+## Um "z" que sobe da cabeça balançando, cresce e some.
+func _spawn_z() -> void:
+	if not _is_sleeping_pose:
+		return
+	var z := Label.new()
+	z.text = "z" if randf() < 0.6 else "Z"
+	z.add_theme_font_size_override("font_size", 34)
+	z.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	z.add_theme_color_override("font_outline_color", Color(0.12, 0.12, 0.25))
+	z.add_theme_constant_override("outline_size", 6)
+	z.z_index = 5
+	var dir := -1.0 if sprite.flip_h else 1.0
+	z.position = Vector2(dir * 18.0 - 8.0, -64.0)
+	z.scale = Vector2(0.6, 0.6)
+	z.modulate.a = 0.0
+	add_child(z)
+	var t := create_tween().set_parallel(true)
+	t.tween_property(z, "position", z.position + Vector2(dir * randf_range(22.0, 40.0), -70.0), 2.6)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.tween_property(z, "scale", Vector2(1.2, 1.2), 2.6)
+	t.tween_property(z, "rotation_degrees", dir * randf_range(-15.0, 15.0), 2.6)
+	t.tween_property(z, "modulate:a", 1.0, 0.5)
+	t.chain().tween_property(z, "modulate:a", 0.0, 0.6)
+	t.chain().tween_callback(z.queue_free)
+
+## Mexidinha no sono: vira pro outro lado devagar, se aconchega e volta a respirar.
+func _sleep_shuffle() -> void:
+	if not _is_sleeping_pose:
+		return
+	if _sleep_tween != null and _sleep_tween.is_valid():
+		_sleep_tween.kill()
+	var in_bed := sleeping_bed != null and is_instance_valid(sleeping_bed)
+	var base_scale := Vector2(0.82, 0.82) if in_bed else Vector2.ONE
+	var lean := (-8.0 if in_bed else -80.0)
+	_shuffle_side = not _shuffle_side
+	var other := (14.0 if _shuffle_side else 0.0) if in_bed else (6.0 if _shuffle_side else 0.0)
+	var t := create_tween()
+	t.tween_property(sprite, "scale", base_scale * Vector2(1.08, 0.9), 0.25)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(sprite, "rotation_degrees", _base_rotation + lean + other, 0.6)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.tween_property(sprite, "scale", base_scale, 0.35)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_sleep_tween = t
+	t.finished.connect(func():
+		_start_sleep_breathing()
+		_shuffle_timer.start(randf_range(8.0, 14.0)))
+
+func _set_night(on: bool) -> void:
+	if _night == null:
+		_night = CanvasModulate.new()
+		_night.color = Color.WHITE
+		get_parent().add_child.call_deferred(_night)
+	if _night_tween != null and _night_tween.is_valid():
+		_night_tween.kill()
+	_night_tween = create_tween()
+	_night_tween.tween_property(_night, "color", NIGHT_COLOR if on else Color.WHITE, 1.5 if on else 0.8)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+## Acordar: acende a luz, espreguiça (estica pra cima), esfrega os olhos
+## (piscadas), tira o cobertor e desce da cama flutuando. Só então volta a
+## flutuar normal. Chamado em qualquer saída de Sleeping (sozinho ou chamado).
 func _exit_sleep_pose() -> void:
 	if not _is_sleeping_pose:
 		return
 	_is_sleeping_pose = false
+	_stop_sleep_timers()
+	_set_night(false)
 	if _sleep_tween != null and _sleep_tween.is_valid():
 		_sleep_tween.kill()
-	var wake_tween := create_tween()
-	wake_tween.set_parallel(true)
-	wake_tween.tween_property(sprite, "rotation_degrees", _base_rotation, 0.3)\
+	var bed := sleeping_bed if sleeping_bed != null and is_instance_valid(sleeping_bed) else null
+	sleeping_bed = null
+	var wake := create_tween()
+	_sleep_tween = wake
+	# Espreguiçada: estica pra cima, endireita.
+	wake.tween_property(sprite, "rotation_degrees", _base_rotation, 0.25)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	wake.parallel().tween_property(sprite, "scale", Vector2(0.86, 1.18), 0.3)\
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	wake.parallel().tween_property(sprite, "position:y", _base_sprite_y - 10.0, 0.3)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	wake.tween_interval(0.25)
+	wake.tween_callback(double_blink)
+	wake.tween_property(sprite, "scale", Vector2.ONE, 0.25)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	wake_tween.tween_property(sprite, "position:y", _base_sprite_y, 0.3)\
+	wake.parallel().tween_property(sprite, "position:y", _base_sprite_y, 0.25)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	wake_tween.tween_property(sprite, "scale:y", 1.0, 0.3)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	wake_tween.chain().tween_callback(_start_float_loop)
+	if bed != null:
+		# Tira o cobertor e desce da cama pro chão, num arco curtinho.
+		wake.tween_callback(func():
+			if bed.has_method("set_covered"):
+				bed.set_covered(false))
+		var landing := position + Vector2(90.0, 150.0)  # pra frente, rumo ao meio do quarto
+		wake.tween_property(self, "position:x", landing.x, 0.55)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		wake.parallel().tween_property(self, "position:y", landing.y, 0.55)\
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	wake.tween_callback(_start_float_loop)
 
 ## Pulinhos animados (esticar/espremer clássico de animação) enquanto ele
 ## está "brincando" com um objeto de curiosidade (ver
@@ -216,49 +328,111 @@ func _exit_sleep_pose() -> void:
 ## flutuação normal (senão ela briga pela mesma `position:y`) e entra num
 ## loop de pulo: espreme (antecipação) -> sobe esticando -> cai espremendo
 ## (aterrissagem) -> assenta -> pausa curta -> repete.
-func start_playing() -> void:
+func start_playing(toy: Node2D = null) -> void:
 	if _is_playing_pose:
 		return
 	_is_playing_pose = true
-	if _float_tween != null and _float_tween.is_valid():
-		_float_tween.kill()
-	if _look_tween != null and _look_tween.is_valid():
-		_look_tween.kill()
-	if _sleep_tween != null and _sleep_tween.is_valid():
-		_sleep_tween.kill()
-	if _settle_tween != null and _settle_tween.is_valid():
-		_settle_tween.kill()
-	if _play_tween != null and _play_tween.is_valid():
-		_play_tween.kill()
-	_play_tween = create_tween().set_loops()
-	_play_tween.tween_property(sprite, "scale", Vector2(0.88, 1.12), 0.1)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_play_tween.tween_property(sprite, "position:y", _base_sprite_y - 16.0, 0.16)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_play_tween.parallel().tween_property(sprite, "scale", Vector2(1.05, 0.95), 0.16)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_play_tween.tween_property(sprite, "position:y", _base_sprite_y, 0.14)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	_play_tween.parallel().tween_property(sprite, "scale", Vector2(1.12, 0.88), 0.14)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	_play_tween.tween_property(sprite, "scale", Vector2.ONE, 0.12)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_play_tween.tween_interval(0.18)
+	_play_toy = toy
+	for t in [_float_tween, _look_tween, _sleep_tween, _settle_tween, _play_tween]:
+		if t != null and t.is_valid():
+			t.kill()
+	set_emotion(PimpolhoEmotion.Emotion.HAPPY)
+	_play_round = 0
+	_play_step()
 
-## Chamado pelo life_controller quando o tempo de brincar (`interaction_duration`
-## do brinquedo) acaba — desfaz o pulo (volta pra escala/posição normais) e só
-## então religa a flutuação de sempre.
+var _play_toy: Node2D = null
+var _play_round := 0
+
+## Uma "rodada" da brincadeira; no fim chama a próxima até `stop_playing`.
+## Alterna: pulinhos -> dá o bote no brinquedo (ele quica) -> pirueta com estrelinhas.
+func _play_step() -> void:
+	if not _is_playing_pose:
+		return
+	var y := _base_sprite_y
+	var t := create_tween()
+	_play_tween = t
+	match _play_round % 3:
+		0:  # dois pulinhos (estica e espreme)
+			for i in 2:
+				t.tween_property(sprite, "scale", Vector2(0.88, 1.12), 0.1)\
+					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				t.tween_property(sprite, "position:y", y - 18.0, 0.16)\
+					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				t.parallel().tween_property(sprite, "scale", Vector2(1.05, 0.95), 0.16)
+				t.tween_property(sprite, "position:y", y, 0.14)\
+					.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+				t.parallel().tween_property(sprite, "scale", Vector2(1.12, 0.88), 0.14)
+				t.tween_property(sprite, "scale", Vector2.ONE, 0.1)
+		1:  # bote: agacha, avança no brinquedo, ele quica, volta
+			var dir := 1.0
+			if _play_toy != null and is_instance_valid(_play_toy):
+				dir = 1.0 if _play_toy.global_position.x >= global_position.x else -1.0
+			t.tween_property(sprite, "scale", Vector2(1.15, 0.85), 0.18)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			t.parallel().tween_property(sprite, "rotation_degrees", _base_rotation + dir * 10.0, 0.18)
+			t.tween_property(sprite, "position:x", dir * 30.0, 0.12)\
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			t.parallel().tween_property(sprite, "scale", Vector2(0.9, 1.1), 0.12)
+			t.tween_callback(func():
+				if _play_toy != null and is_instance_valid(_play_toy) and _play_toy.has_method("knock"):
+					_play_toy.knock(dir))
+			t.tween_property(sprite, "position:x", 0.0, 0.3)\
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			t.parallel().tween_property(sprite, "rotation_degrees", _base_rotation, 0.3)
+			t.parallel().tween_property(sprite, "scale", Vector2.ONE, 0.3)
+		2:  # pirueta no ar com estrelinhas
+			t.tween_property(sprite, "scale", Vector2(1.1, 0.9), 0.1)
+			t.tween_property(sprite, "position:y", y - 34.0, 0.25)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			t.parallel().tween_property(sprite, "scale", Vector2.ONE, 0.25)
+			t.parallel().tween_property(sprite, "rotation_degrees", _base_rotation + 360.0, 0.5)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			t.parallel().tween_callback(_sparkles).set_delay(0.2)
+			t.tween_property(sprite, "position:y", y, 0.2)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			t.tween_callback(func(): sprite.rotation_degrees = _base_rotation)
+			t.tween_property(sprite, "scale", Vector2(1.12, 0.88), 0.08)
+			t.tween_property(sprite, "scale", Vector2.ONE, 0.12)
+	t.tween_interval(0.2)
+	_play_round += 1
+	t.finished.connect(_play_step)
+
+## Estrelinhas que espirram em volta dele (pirueta da brincadeira).
+func _sparkles() -> void:
+	for i in 6:
+		var star := Polygon2D.new()
+		var pts := PackedVector2Array()
+		for k in 8:  # estrelinha de 4 pontas
+			var r := 9.0 if k % 2 == 0 else 3.0
+			pts.append(Vector2(cos(TAU * k / 8.0), sin(TAU * k / 8.0)) * r)
+		star.polygon = pts
+		star.color = [Color(1, 0.86, 0.35), Color(1, 0.6, 0.8), Color(0.7, 0.85, 1)][i % 3]
+		star.z_index = 5
+		star.position = Vector2(-8, -40)
+		add_child(star)
+		var angle := TAU * i / 6.0 + randf_range(-0.3, 0.3)
+		var t := create_tween().set_parallel(true)
+		t.tween_property(star, "position", star.position + Vector2(cos(angle), sin(angle)) * randf_range(55.0, 80.0), 0.6)\
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		t.tween_property(star, "rotation_degrees", randf_range(-90.0, 90.0), 0.6)
+		t.tween_property(star, "modulate:a", 0.0, 0.3).set_delay(0.35)
+		t.chain().tween_callback(star.queue_free)
+
+## Fim da brincadeira: volta pra posição/escala normais e religa a flutuação.
 func stop_playing() -> void:
 	if not _is_playing_pose:
 		return
 	_is_playing_pose = false
+	_play_toy = null
 	if _play_tween != null and _play_tween.is_valid():
 		_play_tween.kill()
+	set_emotion(PimpolhoStateEmotionDefaults.for_state(state_machine.current_state))
 	var settle := create_tween()
-	settle.tween_property(sprite, "position:y", _base_sprite_y, 0.2)\
+	settle.tween_property(sprite, "position", Vector2(0.0, _base_sprite_y), 0.2)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	settle.parallel().tween_property(sprite, "scale", Vector2.ONE, 0.2)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	settle.parallel().tween_property(sprite, "rotation_degrees", _base_rotation, 0.2)
 	settle.finished.connect(_start_float_loop)
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Animações novas: durmo de verdade na cama (cobertor, luz baixa, Zzz, me mexo no sono e acordo espreguiçando) e brinco com o bichinho laranja (pulinhos, bote e pirueta com estrelinhas).
 - 07/12/2026 — Botão "Atualizar" na tela e app que se atualiza sozinho (sem instalar APK de novo). Voz mais rápida e falas tocando na ordem. Agora eu sei minha versão.
 - 07/12/2026 — Resposta aparece na hora e a voz vem logo depois. Não troco mais de voz no meio da conversa. Não fico pensando pra sempre se a conexão cair.
 - 07/12/2026 — Voz própria de robozinho (gerada no servidor). E-mail pelo conector do Claude (lê; envia só com confirmação; precisa ligar no servidor). Respondo mais rápido (sem pensamento estendido).
