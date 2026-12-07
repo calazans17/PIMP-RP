@@ -14,10 +14,13 @@ Legenda: ✅ funcionou · ⚠️ funcionou com problema · ❌ não funcionou ·
 |---|-----------|---------|--------|
 | P1 | Instalar o APK **uma última vez** (build do GitHub Actions "APK" mais recente) | É o APK que traz o sistema de atualização; depois disso as mudanças chegam pelo botão **Atualizar**, sem reinstalar | [x] feito (v22 → v24) |
 | P2 | Mandar o `/health` (abrir `https://pimpolho-core.onrender.com/health` no navegador e copiar o trecho `tempos_ms`) | Ver onde está a lentidão: ouvir, cérebro ou voz | [ ] |
-| P3 | Instalar o Core no PC de casa (`deploy/casa/LEIAME.md`) | Servidor 24h grátis, mais rápido que o Render e sem dormir | [ ] |
+| P3 | Instalar o Core no PC de casa (`deploy/casa/LEIAME.md`) | Opcional agora (o Google substitui); fica como reserva extra | [ ] |
 | P4 | E-mail: conectar o Gmail no claude.ai e fazer o `/login` no PC de casa (passo "E-mail" do LEIAME) | O conector do Gmail só funciona com login, não com o token | [ ] (depende do P3) |
-| P5 | (Opcional) Token do GitHub no servidor | Pro agente de projetos criar/alterar repositórios | [ ] |
+| P5 | Token do GitHub no servidor (um **novo**; o que foi colado no chat tem que ser revogado) | Pro agente de projetos e pro auto-desenvolvimento | [x] colocado no Render (confirmar que é o novo) |
 | P6 | Me passar repositório/linguagem do **inventário** e do **robô Shopee** | Pra eu ver como rodar junto no mesmo PC/servidor | [ ] |
+| P7 | **Hoje à noite:** criar a máquina grátis do Google e instalar (`deploy/google/LEIAME.md`) e mandar o `/core ...` no app | Servidor 24h sem dormir e sem perder memória | [ ] |
+| P8 | **Hoje à noite:** chave da voz do Google (`GOOGLE_TTS_KEY`, passo "Voz com emoção" do mesmo LEIAME) no Render e na máquina do Google | Voz natural e com emoção | [ ] |
+| P9 | Depois do P7: eu faço a **reserva** (app tenta o Google e, se cair, vai pro Render sozinho) | Nunca ficar sem cérebro | [ ] (comigo) |
 
 ---
 
