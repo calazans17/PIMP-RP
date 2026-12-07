@@ -276,7 +276,7 @@ func update_now() -> void:
 	updater.check_now()
 	get_tree().create_timer(15.0).timeout.connect(func():
 		if updater.pending_version == 0:
-			_update_button.text = "Atualizar"
+			_update_button.text = "⟳ Atualizar"
 			show_speech("Já estou na versão mais nova (v%d)." % updater.running_version, 3.0)
 	)
 
@@ -415,12 +415,12 @@ func _build_ui() -> void:
 
 	# Botão "Atualizar" (canto de cima à direita): procura versão nova do app agora.
 	_update_button = Button.new()
-	_update_button.text = "Atualizar"
+	_update_button.text = "⟳ Atualizar"
 	_update_button.focus_mode = Control.FOCUS_NONE
 	_update_button.add_theme_font_size_override("font_size", 18)
-	_update_button.add_theme_color_override("font_color", Color(0.88, 0.9, 1.0))
+	_update_button.add_theme_color_override("font_color", Color.WHITE)
 	var button_style := StyleBoxFlat.new()
-	button_style.bg_color = Color(0.08, 0.09, 0.15, 0.75)
+	button_style.bg_color = ACCENT
 	button_style.set_corner_radius_all(18)
 	button_style.content_margin_left = 14
 	button_style.content_margin_right = 14
