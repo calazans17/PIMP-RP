@@ -86,6 +86,47 @@ public class SubscriptionBrainTests : IDisposable
         Assert.DoesNotContain("<conversa_recente>", fake.Messages[1]);  // mesma conversa: não repete
     }
 
+    [Fact]
+    public async Task Pedido_de_alarme_vira_acao_pro_celular()
+    {
+        var reply = Reply("Fechado, te acordo às sete!", "feliz");
+        reply["alarme"] = new JsonObject
+        {
+            ["tipo"] = "alarme", ["segundos"] = 0, ["horario"] = "07:00", ["data"] = "", ["texto"] = "Hora de acordar!",
+        };
+        var fake = new FakeClaude(Ok("s", reply));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+        var sink = new RecordingSink();
+
+        await factory.Create().HandleAsync(new BrainTurn("me acorda às 7",
+            new PimpolhoStatus { Alarmes = "timer: miojo às 14:32" }), sink, default);
+
+        var alarm = Assert.Single(sink.Actions, a => a.Name == "alarme").Args;
+        Assert.Equal("alarme", alarm["tipo"]!.GetValue<string>());
+        Assert.Equal("07:00", alarm["horario"]!.GetValue<string>());
+        Assert.Equal("Hora de acordar!", alarm["texto"]!.GetValue<string>());
+        Assert.Contains("<alarmes>timer: miojo às 14:32</alarmes>", fake.Messages[0]);
+    }
+
+    [Fact]
+    public async Task Senha_dita_nao_chega_no_modelo_nem_na_memoria()
+    {
+        var reply = Reply("Não guardo segredo! Melhor trocar essa senha.");
+        reply["lembrar"] = "A senha do banco é hunter22";
+        var fake = new FakeClaude(Ok("s", reply));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+
+        await factory.Create().HandleAsync(new BrainTurn("anota aí: minha senha é hunter22", null), new RecordingSink(), default);
+
+        Assert.DoesNotContain("hunter22", fake.Messages[0]);
+        Assert.Contains(Secrets.Mark, fake.Messages[0]);
+        var memory = new MemoryStore(Path.Combine(_dir.Path, "memoria.json"));
+        Assert.DoesNotContain(memory.Facts, f => f.Contains("hunter22"));
+        Assert.DoesNotContain(memory.Recent, e => e.Voce.Contains("hunter22"));
+    }
+
     private static string Arg(List<string> args, string flag) => args[args.IndexOf(flag) + 1];
 
     [Fact]

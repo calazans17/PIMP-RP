@@ -72,6 +72,12 @@ func speak(text: String) -> void:
 		return
 	DisplayServer.tts_speak(text, voice_id, volume, pitch, rate, 0, true)
 
+## Fala agora com a voz do celular, mesmo se estava esperando áudio do Core (ex: alarme
+## tocando sem servidor por perto).
+func speak_now(text: String) -> void:
+	_skip_next_tts = false
+	speak(text)
+
 ## A próxima fala vem com áudio do Core: não usa a voz do celular pra ela.
 func expect_server_audio() -> void:
 	_skip_next_tts = true

@@ -24,6 +24,8 @@ public sealed class ToolCatalog
         ["normal", "feliz", "confuso", "orgulhoso", "irritado", "triste", "assustado", "sonolento", "focado", "erro"];
 
     public static readonly string[] AppCommands = ["ouvir_ligar", "ouvir_desligar", "atualizar"];
+    /// <summary>timer: daqui a X segundos; alarme/lembrete: num horário; cancelar: apaga.</summary>
+    public static readonly string[] AlarmKinds = ["timer", "alarme", "lembrete", "cancelar"];
     public static readonly string[] Places = ["cama", "brinquedo", "centro", "esquerda", "direita"];
 
     public static readonly string[] Actions = ["dormir", "acordar", "brincar", "bocejar", "olhar_em_volta", "gesto"];
@@ -99,6 +101,21 @@ public sealed class ToolCatalog
             ToolLevel.Verde,
             Schema(new() { ["comando"] = Enum(AppCommands, "Comando.") }, "comando"),
             SendAction("comando_app")),
+
+        new ToolDefinition(
+            "alarme",
+            "Marca no celular do dono um timer (daqui a X segundos), um alarme ou um lembrete (num horário), " +
+            "ou cancela. Toca no celular na hora certa, mesmo com o servidor dormindo.",
+            ToolLevel.Verde,
+            Schema(new()
+            {
+                ["tipo"] = Enum(AlarmKinds, "Tipo."),
+                ["segundos"] = Num(0, 604800, "Timer: daqui a quantos segundos. Senão 0."),
+                ["horario"] = Str(5, "Alarme/lembrete: HH:mm (24 h). Senão vazio."),
+                ["data"] = Str(10, "dd/MM/yyyy se não for a próxima vez que o horário chegar. Senão vazio."),
+                ["texto"] = Str(120, "O que dizer quando tocar (ex: 'tirar o miojo'). Pra cancelar: qual, ou 'todos'."),
+            }, "tipo", "texto"),
+            SendAction("alarme")),
 
         new ToolDefinition(
             "mostrar_painel",

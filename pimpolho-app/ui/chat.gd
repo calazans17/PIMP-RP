@@ -13,6 +13,11 @@ extends CanvasLayer
 ##   /reset                          começa a conversa do zero
 ##   /debug                          mostra/esconde o painel de números (HUD)
 ##   /ouvir [on | off]               modo ouvinte (escuta direto; responde quando ouve "Pimpolho")
+##   /timer MINUTOS [texto]          timer sem precisar do cérebro
+##   /alarmes [cancelar]             lista (ou apaga) timers, alarmes e lembretes
+##
+## Alarmes (core/alarm_clock.gd): ficam no celular e tocam na hora (bipe + balão +
+## voz do celular) mesmo com o servidor dormindo. Tocar na tela para o bipe.
 ##
 ## Modo ouvinte (audio/listener.gd): o microfone fica aberto; quando você para
 ## de falar, o trecho vai pro Core, que só segue se tiver o nome "Pimpolho".
@@ -67,6 +72,12 @@ var _listen_id := ""
 var _conversation_until := 0.0
 var _quiet_since := 0.0
 var _reopen_when_ready := false
+var alarm_clock: PimpolhoAlarmClock
+var _ring_player: AudioStreamPlayer
+var _rings_left := 0
+## Quantas vezes o bipe repete (a cada RING_EVERY s) se ninguém tocar na tela.
+const RINGS := 12
+const RING_EVERY := 2.5
 
 const ACCENT := Color(0.56, 0.44, 0.98)
 const MIC_COLOR := Color(0.22, 0.68, 0.62)
@@ -89,6 +100,15 @@ func setup() -> void:
 			_listen_id = "")
 	brain_client.turn_finished.connect(_on_turn_finished)
 	brain_actions.app_command.connect(run_app_command)
+	alarm_clock = PimpolhoAlarmClock.new()
+	alarm_clock.name = "AlarmClock"
+	add_child(alarm_clock)
+	alarm_clock.rang.connect(_on_alarm_rang)
+	brain_actions.alarm_requested.connect(_on_alarm_requested)
+	_ring_player = AudioStreamPlayer.new()
+	_ring_player.stream = beep_stream()
+	_ring_player.finished.connect(_on_ring_finished)
+	add_child(_ring_player)
 	listener = PimpolhoListener.new()
 	listener.name = "Listener"
 	add_child(listener)
@@ -268,6 +288,7 @@ func _submit(text: String = "") -> void:
 	var offline := not brain_client.is_connected_to_core()
 	if voice != null:
 		voice.stop()  # pergunta nova interrompe a fala anterior
+	stop_ringing()
 	var id := brain_client.send_user_message(text, _status())
 	if id == "":
 		show_speech("Calma, ainda tô acordando meu cérebro...", 3.0)
@@ -377,6 +398,8 @@ func _status() -> Dictionary:
 	var updater := get_node_or_null("/root/Atualizador")
 	if updater != null:
 		status["app"] = updater.running_version
+	if alarm_clock != null and not alarm_clock.alarms.is_empty():
+		status["alarmes"] = alarm_clock.describe()
 	return status
 
 ## Botão "Atualizar": procura versão nova agora. Se já baixou, fecha o app
@@ -427,12 +450,87 @@ func _run_command(text: String) -> void:
 				updater.check_now()
 		"/ouvir":
 			set_listening_mode(parts[1] != "off" if parts.size() > 1 else not listener.enabled)
+		"/timer":
+			var minutes := float(parts[1]) if parts.size() > 1 and parts[1].is_valid_float() else 0.0
+			if minutes <= 0.0:
+				show_speech("Uso: /timer 10 tirar o miojo", 3.0)
+				return
+			var label := " ".join(parts.slice(2)) if parts.size() > 2 else ""
+			alarm_clock.handle({"tipo": "timer", "segundos": minutes * 60.0, "texto": label})
+			show_speech("Timer de %s min marcado!" % str(minutes).trim_suffix(".0"), 3.0)
+		"/alarmes":
+			if parts.size() > 1 and parts[1] == "cancelar":
+				show_speech("Apaguei %d." % alarm_clock.cancel("todos"), 2.5)
+				return
+			var list := alarm_clock.describe().replace("; ", "\n")
+			show_panel("Alarmes", list if list != "" else "Nenhum alarme, timer ou lembrete marcado.")
 		"/debug":
 			if hud != null:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
+
+# ---------------------------------------------------------------------------
+# Alarmes, timers e lembretes
+# ---------------------------------------------------------------------------
+
+func _on_alarm_requested(args: Dictionary) -> void:
+	if alarm_clock.handle(args) == null:
+		show_speech("Hmm... não consegui marcar esse horário. Fala de novo?", 3.5)
+
+func _on_alarm_rang(alarm: Dictionary) -> void:
+	var text := str(alarm.get("texto", ""))
+	if alarm.get("atrasado", false):
+		text += " (era pra antes; o app estava fechado)"
+	if state_machine != null and state_machine.current_state == PimpolhoState.State.SLEEPING:
+		brain_actions.apply("fazer_acao", {"acao": "acordar"})
+	brain_actions.apply("mostrar_emocao", {"emocao": "assustado" if alarm.get("tipo") == "alarme" else "focado", "segundos": 6})
+	show_speech("⏰ " + text, 12.0)
+	if voice != null:
+		voice.speak_now(str(alarm.get("texto", "")))
+	_rings_left = RINGS
+	_ring_player.play()
+
+func is_ringing() -> bool:
+	return _rings_left > 0
+
+func stop_ringing() -> void:
+	_rings_left = 0
+	if _ring_player != null:
+		_ring_player.stop()
+
+func _on_ring_finished() -> void:
+	_rings_left -= 1
+	if _rings_left > 0:
+		get_tree().create_timer(RING_EVERY - 0.6).timeout.connect(func():
+			if _rings_left > 0:
+				_ring_player.play())
+
+## Tocou na tela: para o bipe (o balão continua). (_input já é o nome da caixa de texto.)
+func _unhandled_input(event: InputEvent) -> void:
+	if is_ringing() and ((event is InputEventScreenTouch and event.pressed)
+			or (event is InputEventMouseButton and event.pressed)):
+		stop_ringing()
+
+## Bipe de despertador gerado em código (três toques curtos), sem arquivo de áudio.
+static func beep_stream() -> AudioStreamWAV:
+	var rate := 22050
+	var data := PackedByteArray()
+	for i in 3:
+		for n in int(rate * 0.12):
+			var envelope := minf(1.0, minf(n, int(rate * 0.12) - n) / 300.0)
+			var sample := int(sin(TAU * 1046.5 * n / rate) * 9000.0 * envelope)
+			data.append(sample & 0xFF)
+			data.append((sample >> 8) & 0xFF)
+		for n in int(rate * 0.08):
+			data.append(0)
+			data.append(0)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream
 
 func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):

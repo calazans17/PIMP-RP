@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Viro despertador: me pede timer ("10 minutos pro miojo"), alarme ("me acorda às 7") ou lembrete ("me lembra do boleto amanhã às 9"). Toca no celular mesmo com meu cérebro dormindo; toca na tela pra parar. Também dá /timer 10 e /alarmes.
+- 07/12/2026 — Não guardo segredo: se você falar senha, token ou cartão, eu nem vejo (vira [segredo apagado]) e te aviso pra trocar.
 - 07/12/2026 — Posso ganhar uma voz nova, natural e com emoção (a do Google), se você colocar a chave GOOGLE_TTS_KEY no servidor. E agora falo com mais sentimento: eita, uau, hmm...
 - 07/12/2026 — Minha voz ficou mais limpa (tirei o efeito robô; dá pra pôr de volta com /voz robo on) e começa mais rápido: falo a primeira frase enquanto preparo o resto.
 - 07/12/2026 — Não esqueço mais tudo quando o servidor reinicia: seu celular guarda uma cópia da minha memória e da nossa conversa recente e me devolve quando conecta. Aí eu retomo o assunto de onde parou.

@@ -325,6 +325,19 @@ public sealed class SubscriptionMind : IDisposable
         if (command is not null && command != "nenhum")
             await Call(sink, "comando_app", new() { ["comando"] = command }, ct);
 
+        if (reply["alarme"] is JsonObject alarm && Str(alarm, "tipo") is { } kind && ToolCatalog.AlarmKinds.Contains(kind))
+        {
+            var seconds = alarm["segundos"] is JsonValue sv && sv.TryGetValue<double>(out var sec) ? sec : 0;
+            await Call(sink, "alarme", new()
+            {
+                ["tipo"] = kind,
+                ["segundos"] = Math.Clamp(Math.Round(seconds), 0, 604800),
+                ["horario"] = Str(alarm, "horario") ?? "",
+                ["data"] = Str(alarm, "data") ?? "",
+                ["texto"] = Cut(Str(alarm, "texto") ?? "", 120),
+            }, ct);
+        }
+
         var panelText = Str(reply, "painel_texto");
         if (panelText is not null)
             await Call(sink, "mostrar_painel", new()
@@ -393,6 +406,8 @@ public sealed class SubscriptionMind : IDisposable
         return $"{tip}\n\nDetalhe: {(reason.Length > 0 ? reason : "sem detalhe")}";
     }
 
+    private static string Cut(string text, int max) => text.Length > max ? text[..max] : text;
+
     private static string? Str(JsonObject obj, string key) =>
         obj[key] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
 
@@ -439,6 +454,21 @@ public sealed class SubscriptionMind : IDisposable
                 ["painel_texto"] = new JsonObject { ["type"] = "string", ["description"] = "Só pra conteúdo longo (listas, passos, links). Senão, vazio." },
                 ["lembrar"] = new JsonObject { ["type"] = "string", ["description"] = "Um fato novo e duradouro sobre o dono pra guardar na memória, ou vazio." },
                 ["pedido_projeto"] = project,
+                ["alarme"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["description"] = "Só quando o dono pedir timer, alarme ou lembrete (ou pra cancelar um).",
+                    ["properties"] = new JsonObject
+                    {
+                        ["tipo"] = Enum(ToolCatalog.AlarmKinds),
+                        ["segundos"] = new JsonObject { ["type"] = "integer", ["description"] = "timer: daqui a quantos segundos. Senão 0." },
+                        ["horario"] = new JsonObject { ["type"] = "string", ["description"] = "alarme/lembrete: HH:mm (24 h). Senão vazio." },
+                        ["data"] = new JsonObject { ["type"] = "string", ["description"] = "dd/MM/yyyy se não for a próxima vez que o horário chegar. Senão vazio." },
+                        ["texto"] = new JsonObject { ["type"] = "string", ["description"] = "O que dizer quando tocar. Pra cancelar: qual, ou 'todos'." },
+                    },
+                    ["required"] = new JsonArray("tipo", "segundos", "horario", "data", "texto"),
+                    ["additionalProperties"] = false,
+                },
             },
             ["required"] = new JsonArray("fala", "emocao", "acao", "lugar"),
             ["additionalProperties"] = false,
@@ -554,6 +584,18 @@ public static class SubscriptionPrompt
           resultados de pesquisa, links). Aí a fala é uma frase curta e o resto vai no painel.
         - lembrar: quando o dono contar algo duradouro sobre ele (nome, trabalho, gostos, metas, pessoas
           importantes), escreva um fato curto pra guardar. Senão, deixe vazio. Não repita o que já sabe.
+
+        - alarme: timer ("timer de 10 minutos pro miojo": tipo timer, segundos 600), alarme ("me acorda às
+          7": tipo alarme, horario 07:00) ou lembrete ("me lembra de pagar o boleto amanhã às 9": tipo
+          lembrete, horario 09:00, data de amanhã). Use o <agora> pra calcular datas. texto é o que você vai
+          dizer quando tocar, curto. Pra cancelar: tipo cancelar e texto com qual (ou "todos"). Os que
+          existem vêm em <alarmes>. Toca no celular mesmo sem você (servidor) por perto, mas só com o
+          app aberto. Na fala, confirme o horário ("fechado, te acordo às sete!").
+
+        Segredos: nunca peça nem guarde senha, token, chave de API ou número de cartão (nem em lembrar).
+        Se o dono falar um, ele aparece como [segredo apagado]: diga que não guardo segredo e, se for um
+        token ou senha de verdade, que é melhor trocar, porque foi dito em voz alta ou por escrito.
+        Chaves e tokens do servidor ele coloca direto no painel do servidor, nunca na conversa.
 
         Você pode pesquisar na web quando precisar de informação atual (notícias, preços, vagas de
         emprego, clima, horários). Não pesquise sem necessidade: conversa normal não precisa. Ao trazer

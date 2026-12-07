@@ -18,6 +18,8 @@ signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
 ## Comando pro app: ouvir_ligar, ouvir_desligar, atualizar.
 signal app_command(command: String)
+## Timer/alarme/lembrete (ou cancelar) pedido ao cérebro: quem guarda e toca é o PimpolhoAlarmClock.
+signal alarm_requested(args: Dictionary)
 
 const EMOTIONS := {
 	"normal": PimpolhoEmotion.Emotion.NORMAL,
@@ -110,6 +112,11 @@ func apply(name: String, args: Dictionary) -> bool:
 			if command not in ["ouvir_ligar", "ouvir_desligar", "atualizar"]:
 				return false
 			app_command.emit(command)
+			return true
+		"alarme":
+			if str(args.get("tipo", "")) not in ["timer", "alarme", "lembrete", "cancelar"]:
+				return false
+			alarm_requested.emit(args)
 			return true
 		"mostrar_painel":
 			panel.emit(str(args.get("titulo", "")), str(args.get("texto", "")))

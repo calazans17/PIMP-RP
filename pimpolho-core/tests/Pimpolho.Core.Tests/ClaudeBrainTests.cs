@@ -71,7 +71,7 @@ public class ClaudeBrainTests : IDisposable
         Assert.NotNull(body["system"]![0]!["cache_control"]);
 
         var tools = body["tools"]!.AsArray();
-        Assert.Equal(8, tools.Count);
+        Assert.Equal(9, tools.Count);
         Assert.All(tools, t => Assert.True(t!["strict"]!.GetValue<bool>()));
         Assert.DoesNotContain("maxLength", tools.ToJsonString());
 

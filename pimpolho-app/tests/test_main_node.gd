@@ -100,6 +100,9 @@ func _ready() -> void:
 	print("\n=== 12. Modo ouvinte ===")
 	_test_listener()
 
+	print("\n=== 13. Alarmes, timers e lembretes ===")
+	_test_alarms()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -666,6 +669,7 @@ func _test_voice() -> void:
 	_check("/voz robo off tira o efeito", not voice.robot and voice._player.bus == "Master")
 	chat._run_command("/voz robo on")
 	_check("/voz robo on põe de volta", voice.robot and voice._player.bus == "Robo")
+	voice.set_robot(false)  # volta ao padrão (fica salvo em user://, valeria pra próxima rodada)
 
 # ---------------------------------------------------------------------------
 # 12. Modo ouvinte: detector de fala, "Pimpolho" decidido pelo Core, comandos
@@ -729,3 +733,65 @@ func _test_listener() -> void:
 	_check("comando_app: aceita ouvir_desligar", actions.apply("comando_app", {"comando": "ouvir_desligar"}))
 	_check("comando_app: recusa comando desconhecido", not actions.apply("comando_app", {"comando": "formatar"}))
 	_check("comando_app: emitiu só o válido", commands == ["ouvir_desligar"])
+
+# ---------------------------------------------------------------------------
+# 13. Alarmes: guardados e tocados no celular
+# ---------------------------------------------------------------------------
+func _test_alarms() -> void:
+	var path := "user://alarmes_teste.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var clock := PimpolhoAlarmClock.new()
+	clock.save_path = path
+	var now := 1_000_000.0
+	var local := {"year": 2026, "month": 12, "day": 7, "hour": 22, "minute": 0, "second": 0}
+
+	var timer = clock.handle({"tipo": "timer", "segundos": 600, "texto": "tirar o miojo"}, now, local)
+	_check("timer de 10 min toca daqui a 600 s", timer is Dictionary and _approx(timer["quando"], now + 600.0))
+	var wake = clock.handle({"tipo": "alarme", "horario": "07:00", "texto": "Hora de acordar!"}, now, local)
+	_check("alarme 07:00 às 22:00 = amanhã (+9 h)", wake is Dictionary and _approx(wake["quando"], now + 9 * 3600.0))
+	var later = clock.handle({"tipo": "alarme", "horario": "23:30", "texto": "dormir"}, now, local)
+	_check("alarme 23:30 às 22:00 = hoje (+1h30)", later is Dictionary and _approx(later["quando"], now + 5400.0))
+	var dated = clock.handle({"tipo": "lembrete", "horario": "09:00", "data": "09/12/2026", "texto": "pagar o boleto"}, now, local)
+	_check("lembrete com data: 09/12 09:00 (+35 h)", dated is Dictionary and _approx(dated["quando"], now + 35 * 3600.0))
+	_check("horário que não dá pra entender é recusado", clock.handle({"tipo": "alarme", "horario": "sete"}, now, local) == null)
+	_check("data que já passou é recusada",
+		clock.handle({"tipo": "lembrete", "horario": "09:00", "data": "01/01/2020", "texto": "x"}, now, local) == null)
+	_check("4 marcados, em ordem de horário", clock.alarms.size() == 4 and clock.alarms[0]["texto"] == "tirar o miojo")
+	_check("resumo pro cérebro tem o texto", "boleto" in clock.describe(now))
+
+	var reloaded := PimpolhoAlarmClock.new()
+	reloaded.save_path = path
+	reloaded.load_alarms()
+	_check("alarmes sobrevivem a fechar o app", reloaded.alarms.size() == 4)
+
+	_check("cancelar o do miojo", clock.cancel("miojo") == 1 and clock.alarms.size() == 3)
+	var rang := []
+	clock.rang.connect(func(a): rang.append(a))
+	clock.check(now + 5400.0 + 1.0)
+	_check("na hora certa toca (e sai da lista)", rang.size() == 1 and rang[0]["texto"] == "dormir" and clock.alarms.size() == 2)
+	clock.check(now + 9 * 3600.0 + 7 * 3600.0)
+	_check("atrasado demais (app fechado) some sem tocar", rang.size() == 1 and clock.alarms.size() == 1)
+	_check("cancelar todos", clock.handle({"tipo": "cancelar", "texto": "todos"}, now, local) is Dictionary and clock.alarms.is_empty())
+	clock.free()
+	reloaded.free()
+
+	# Integração: o cérebro manda "alarme", o app guarda, e quando toca: bipe + balão.
+	var chat = room.chat
+	chat.alarm_clock.cancel("todos")
+	_check("ação alarme do Core é aceita", room.brain_actions.apply("alarme", {"tipo": "timer", "segundos": 60, "texto": "miojo"}))
+	_check("ação alarme marcou no celular", chat.alarm_clock.alarms.size() == 1)
+	_check("status leva os alarmes pro cérebro", "miojo" in str(chat._status().get("alarmes", "")))
+	_check("tipo inválido é recusado", not room.brain_actions.apply("alarme", {"tipo": "explodir"}))
+	chat._on_alarm_rang({"tipo": "timer", "texto": "miojo"})
+	_check("tocando: bipe e balão com o texto", chat.is_ringing() and "miojo" in chat.bubble_text())
+	chat.stop_ringing()
+	_check("parou o bipe", not chat.is_ringing())
+	chat._run_command("/timer 5 chá")
+	_check("/timer 5 marca sem precisar do cérebro", chat.alarm_clock.alarms.size() == 2)
+	chat._run_command("/alarmes cancelar")
+	_check("/alarmes cancelar apaga tudo", chat.alarm_clock.alarms.is_empty())
+	_check("bipe gerado em código tem som", PimpolhoChat_beep_ok(chat))
+
+func PimpolhoChat_beep_ok(chat) -> bool:
+	var beep: AudioStreamWAV = chat.beep_stream()
+	return beep != null and beep.data.size() > 10000

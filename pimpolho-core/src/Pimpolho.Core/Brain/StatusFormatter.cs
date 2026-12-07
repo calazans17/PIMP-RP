@@ -28,8 +28,10 @@ public static class StatusFormatter
             if (s.App is > 0) sb.Append(" versao_app=").Append(s.App);
             if (s.Ouvinte is not null) sb.Append(" modo_ouvinte=").Append(s.Ouvinte == true ? "ligado" : "desligado");
             sb.Append("</status>\n");
+            if (!string.IsNullOrWhiteSpace(s.Alarmes)) sb.Append("<alarmes>").Append(s.Alarmes.Trim()).Append("</alarmes>\n");
         }
-        sb.Append("<usuario>").Append(turn.Text.Trim()).Append("</usuario>");
+        // Senha, token ou cartão não chegam ao modelo: vira [segredo apagado].
+        sb.Append("<usuario>").Append(Secrets.Redact(turn.Text.Trim())).Append("</usuario>");
         return sb.ToString();
     }
 

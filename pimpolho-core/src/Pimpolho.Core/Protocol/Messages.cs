@@ -33,6 +33,8 @@ public sealed record PimpolhoStatus
     public int? App { get; init; }
     /// <summary>Modo ouvinte ligado no app.</summary>
     public bool? Ouvinte { get; init; }
+    /// <summary>Alarmes, timers e lembretes marcados no celular (texto curto, pro cérebro saber).</summary>
+    public string? Alarmes { get; init; }
 }
 
 /// <summary>Mensagens Godot -> Core.</summary>

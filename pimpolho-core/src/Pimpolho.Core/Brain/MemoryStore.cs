@@ -49,7 +49,7 @@ public sealed class MemoryStore
         static string Cut(string t) => t.Length > MaxExchangeText ? t[..MaxExchangeText] : t;
         lock (_gate)
         {
-            _recent.Add(new Exchange(DateTime.UtcNow, Cut(you.Trim()), Cut(reply.Trim())));
+            _recent.Add(new Exchange(DateTime.UtcNow, Cut(Secrets.Redact(you.Trim())), Cut(Secrets.Redact(reply.Trim()))));
             if (_recent.Count > MaxExchanges) _recent.RemoveRange(0, _recent.Count - MaxExchanges);
             Write(_conversationPath, _recent);
         }
@@ -138,7 +138,8 @@ public sealed class MemoryStore
     public bool Add(string fact)
     {
         fact = fact.Trim();
-        if (fact.Length == 0) return false;
+        // Segredo nunca vai pra memória, nem apagado.
+        if (fact.Length == 0 || Secrets.Contains(fact) || fact.Contains(Secrets.Mark)) return false;
         if (fact.Length > MaxFactLength) fact = fact[..MaxFactLength];
         lock (_gate)
         {
