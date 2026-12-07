@@ -7,12 +7,15 @@ services:
   core:
     build:
       context: ../../pimpolho-core
+      args:
+        KOKORO: "1"             # voz fofinha (Kokoro): o PC tem memória de sobra
     restart: unless-stopped
     env_file: .env
     environment:
       PORT: "8080"
       PIMPOLHO__BRAIN: assinatura
       SPEECH__MODEL: base
+      SPEECH__ENGINE: kokoro    # troca a voz por .env: Speech__KokoroVoice, Speech__KokoroSpeed, Speech__KokoroTone
       Agent__GitHubRepos__pimpolho: calazans17/PIMP-RP
     volumes:
       - dados:/data             # memória, rotinas, avisos, projetos, modelo de voz

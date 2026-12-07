@@ -63,9 +63,22 @@ jobs:
           curl -sf localhost:8080/health | grep -q '"brain":"assinatura"'
           curl -sf localhost:8080/health | grep -q '"voz":true'
           docker exec core claude --version
-          # Voz robótica: Piper aberto (3 falas seguidas, mostra o tempo de cada uma).
+          # Voz do servidor grátis: Piper aberto (3 falas seguidas, mostra o tempo de cada uma).
           docker exec core dotnet Pimpolho.Core.dll --testar-voz
           # Voz: baixa o modelo tiny e carrega o Whisper (pega biblioteca nativa faltando na imagem).
           for i in $(seq 1 60); do curl -sf localhost:8080/health | grep -q '"stt":"baixando' || break; sleep 3; done
           docker logs core | tail -20
           curl -sf localhost:8080/health | tee /dev/stderr | grep -q '"stt":"pronto"'
+
+  core-docker-kokoro:
+    # A imagem do PC de casa (deploy/casa): com a voz fofinha (Kokoro) e falando de verdade.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build da imagem com Kokoro
+        run: docker build --build-arg KOKORO=1 -t pimpolho-core-casa pimpolho-core
+
+      - name: Voz fofinha fala 3 frases
+        run: docker run --rm -e SPEECH__ENGINE=kokoro -e SPEECH__ENABLED=false pimpolho-core-casa dotnet Pimpolho.Core.dll --testar-voz

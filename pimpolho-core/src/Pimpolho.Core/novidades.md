@@ -1,5 +1,8 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Voz nova! No PC de casa eu falo com uma voz mais fofinha e calminha, nada de robô (o efeito robô ficou desligado; /voz robo on se der saudade).
+- 07/12/2026 — Minhas caixinhas ficaram bonitas: balão com rabinho apontando pra mim, painel no meio da tela com links que dá pra tocar e confirmação com botões grandes.
+- 07/12/2026 — Agora giro a tela sozinho em qualquer aparelho (tablet deitado na estante funciona). E no modo ouvinte eu percebo mais rápido que você parou de falar.
 - 07/12/2026 — Tenho cérebro reserva: uso o PC de casa e, se ele estiver desligado, passo pra nuvem sozinho (e volto quando o PC ligar). Pode me falar "vou desligar o PC" que eu já troco. /servidor mostra qual estou usando.
 - 07/12/2026 — Ganhei um chapéu! Uma cartola escura com fita vermelha, desenhada na minha cabeça no quarto. Ela vira de lado junto comigo quando eu ando.
 

@@ -27,6 +27,24 @@ public sealed class SpeechOptions
     /// <summary>Tom do Pimpolho na voz do Piper: toca 10% mais rápido e agudo (sem efeito, sem distorção).</summary>
     public double VoiceTone { get; set; } = 1.1;
 
+    /// <summary>
+    /// Motor da voz local: "piper" (leve, cabe no servidor grátis) ou "kokoro" (mais natural e
+    /// fofinha, pede uns 400 MB a mais; usado no PC de casa, ver deploy/casa/docker-compose.yml).
+    /// </summary>
+    public string Engine { get; set; } = "piper";
+    public string KokoroCommand { get; set; } = "/opt/kokoro/venv/bin/python";
+    public string KokoroScript { get; set; } = "/opt/kokoro/kokoro_servidor.py";
+    public string KokoroModel { get; set; } = "/opt/kokoro/kokoro.onnx";
+    public string KokoroVoices { get; set; } = "/opt/kokoro/voices.bin";
+    /// <summary>pf_dora (feminina), pm_alex ou pm_santa (masculinas).</summary>
+    public string KokoroVoice { get; set; } = "pf_dora";
+    /// <summary>Velocidade no Kokoro; o andamento final é KokoroSpeed x KokoroTone (0,82 x 1,12 ≈ 0,92: um pouco devagar).</summary>
+    public double KokoroSpeed { get; set; } = 0.82;
+    /// <summary>Tom do Pimpolho no Kokoro (1,12 ≈ 2 semitons mais agudo, sem distorcer).</summary>
+    public double KokoroTone { get; set; } = 1.12;
+
+    public bool UsesKokoro => string.Equals(Engine, "kokoro", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Chave da voz do Google (Chirp 3 HD). Vazia = só o Piper. Vem de GOOGLE_TTS_KEY.</summary>
     public string GoogleKey { get; set; } = "";
     /// <summary>Qual voz do Google. Ouça as opções na página do Chirp 3 HD e troque por Speech__GoogleVoice.</summary>

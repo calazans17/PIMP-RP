@@ -83,7 +83,7 @@ if (args.Contains("--testar-voz"))
 {
     var voz = app.Services.GetRequiredService<ITextToSpeech>();
     if (!voz.Ready) { Console.WriteLine("voz desligada (sem Piper ou sem modelo)"); return 1; }
-    foreach (var frase in new[] { "Oi! Eu sou o Pimpolho.", "Testando a minha voz robótica.", "Tudo certo por aqui." })
+    foreach (var frase in new[] { "Oi! Eu sou o Pimpolho.", "Hmm... deixa eu ver. Eita, que legal!", "Tudo certo por aqui." })
     {
         var relogio = System.Diagnostics.Stopwatch.StartNew();
         var wav = await voz.SynthesizeAsync(frase, CancellationToken.None);

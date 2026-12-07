@@ -836,6 +836,7 @@ func _test_screen_layout() -> void:
 	var sides = room.get_node_or_null("Background/Sides")
 	_check("laterais do quarto com a decoração nerd", sides != null and sides.get_child_count() == 2)
 	_check("luzinhas nerd (cursor, PC, servidor)", room.get_node_or_null("Background/NerdLights") != null)
+	_check("gira sozinho por padrão em qualquer aparelho", PimpolhoScreenLayout.default_mode() == "auto")
 	var before := layout.mode
 	room.chat._run_command("/tela horizontal")
 	_check("/tela horizontal trava deitado", layout.mode == "horizontal")
@@ -882,3 +883,9 @@ func _test_server_fallback() -> void:
 	_check("comando_app inventado é recusado", not room.brain_actions.apply("comando_app", {"comando": "explodir"}))
 	room.chat._run_command("/servidor")
 	_check("/servidor mostra o modo e qual está em uso", room.chat.is_panel_visible() and "Modo" in room.chat._panel_text.text)
+	_check("painel escurece o fundo", room.chat._dim.visible)
+	room.chat._close_panel()
+	_check("fechar o painel some com o fundo escuro", not room.chat.is_panel_visible() and not room.chat._dim.visible)
+	var linked: String = room.chat.linkify("veja https://exemplo.com/a. [x]")
+	_check("link vira tocável e colchete fica escapado",
+		"[url=https://exemplo.com/a]" in linked and "[lb]x]" in linked and linked.ends_with(". [lb]x]"))

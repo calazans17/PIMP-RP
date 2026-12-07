@@ -2,14 +2,14 @@ extends Node
 class_name PimpolhoVoice
 ## A voz do Pimpolho: texto -> fala usando o TTS nativo do aparelho (Windows,
 ## Android, macOS, Linux), via DisplayServer. Nada sai da máquina, não custa
-## nada e funciona sem o Core. O tom mais agudo e um pouco mais rápido é o
-## que deixa a voz "de fantasminha"; ajuste no Inspector.
+## nada e funciona sem o Core. Só um pouco mais aguda (tom esticado demais soava
+## robótico); ajuste no Inspector.
 ##
 ## Sem vozes instaladas (ou rodando headless, como nos testes), fica mudo e
 ## só o balão aparece.
 
-@export var pitch := 1.45
-@export var rate := 1.1
+@export var pitch := 1.15
+@export var rate := 0.95
 @export_range(0, 100) var volume := 90
 
 const CONFIG_PATH := "user://core.cfg"

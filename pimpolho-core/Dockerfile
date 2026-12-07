@@ -15,7 +15,7 @@ FROM node:22-bookworm-slim AS claude
 RUN npm install -g @anthropic-ai/claude-code && claude --version
 
 # Voz do Pimpolho: Piper (texto -> fala na CPU, sem internet) + voz pt-BR "faber".
-# O app põe o efeito robótico em cima. ARM (Oracle) e x86 (Render).
+# Leve: é a voz do servidor grátis. ARM (Oracle) e x86 (Render).
 FROM debian:bookworm-slim AS piper
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
@@ -35,6 +35,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 git gh
     && claude --version && gh --version \
     && echo "Oi, eu sou o Pimpolho." | /opt/piper/piper --model /opt/piper/voz.onnx --output_file /tmp/voz.wav \
     && test -s /tmp/voz.wav && rm /tmp/voz.wav
+# Voz fofinha (Kokoro, mais natural que o Piper) só quando pedida: KOKORO=1 no build
+# (o PC de casa liga, ver deploy/casa/docker-compose.yml). Pede ~400 MB de memória a mais,
+# por isso o servidor grátis fica só com o Piper.
+ARG KOKORO=0
+COPY voz/kokoro_servidor.py /opt/kokoro/kokoro_servidor.py
+RUN if [ "$KOKORO" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends python3 python3-venv libsndfile1 curl \
+      && rm -rf /var/lib/apt/lists/* \
+      && python3 -m venv /opt/kokoro/venv \
+      && /opt/kokoro/venv/bin/pip install --no-cache-dir kokoro-onnx==0.6.1 soundfile \
+      && base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0 \
+      && curl -fsSL -o /opt/kokoro/kokoro.onnx "$base/kokoro-v1.0.int8.onnx" \
+      && curl -fsSL -o /opt/kokoro/voices.bin "$base/voices-v1.0.bin" \
+      && echo "Oi, eu sou o Pimpolho." | /opt/kokoro/venv/bin/python /opt/kokoro/kokoro_servidor.py \
+           --model /opt/kokoro/kokoro.onnx --voices /opt/kokoro/voices.bin --output_file /tmp/k.wav \
+      && test -s /tmp/k.wav && rm /tmp/k.wav; \
+    fi
 ENV DISABLE_AUTOUPDATER=1 \
     GIT_AUTHOR_NAME=Pimpolho GIT_AUTHOR_EMAIL=pimpolho@users.noreply.github.com \
     GIT_COMMITTER_NAME=Pimpolho GIT_COMMITTER_EMAIL=pimpolho@users.noreply.github.com

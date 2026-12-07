@@ -93,3 +93,68 @@ public class GoogleVoiceTests
         Assert.Equal(22050, BitConverter.ToInt32(wav, 24));          // o original fica intacto
     }
 }
+
+/// <summary>Voz fofinha local (Kokoro): mesmo protocolo do Piper, outro programa e outros argumentos.</summary>
+public class KokoroVoiceTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private sealed class CapturingRunner : Pimpolho.Core.Agent.ICommandRunner
+    {
+        public string? Command { get; private set; }
+        public IReadOnlyList<string> Args { get; private set; } = [];
+
+        public Task<Pimpolho.Core.Agent.CommandResult> RunAsync(string command, IReadOnlyList<string> args, string workingDir,
+            string? stdin, TimeSpan timeout, CancellationToken ct)
+        {
+            Command = command;
+            Args = args;
+            var output = args[args.ToList().IndexOf("--output_file") + 1];
+            File.WriteAllBytes(output, Wav.FromPcm16(new byte[400], 24000));
+            return Task.FromResult(new Pimpolho.Core.Agent.CommandResult(0, "", ""));
+        }
+    }
+
+    private SpeechOptions Options()
+    {
+        string Touch(string name) { var p = Path.Combine(_dir.Path, name); File.WriteAllText(p, ""); return p; }
+        return new SpeechOptions
+        {
+            Engine = "kokoro",
+            KokoroCommand = Touch("python"),  // não é executável: o modo aberto falha e cai no simples
+            KokoroScript = Touch("kokoro_servidor.py"),
+            KokoroModel = Touch("kokoro.onnx"),
+            KokoroVoices = Touch("voices.bin"),
+        };
+    }
+
+    [Fact]
+    public async Task Usa_o_kokoro_com_a_voz_e_o_tom_do_pimpolho()
+    {
+        var options = Options();
+        var runner = new CapturingRunner();
+        using var tts = new PiperTextToSpeech(options, runner, NullLogger<PiperTextToSpeech>.Instance);
+
+        Assert.True(tts.Ready);
+        Assert.Equal("kokoro", tts.Engine);
+        var wav = await tts.SynthesizeAsync("Oi!", CancellationToken.None);
+
+        Assert.Equal(options.KokoroCommand, runner.Command);
+        Assert.Equal(options.KokoroScript, runner.Args[0]);
+        Assert.Equal("pf_dora", runner.Args[runner.Args.ToList().IndexOf("--voice") + 1]);
+        Assert.Equal("0.82", runner.Args[runner.Args.ToList().IndexOf("--speed") + 1]);
+        Assert.NotNull(wav);
+        Assert.Equal((int)Math.Round(24000 * 1.12), BitConverter.ToInt32(wav, 24));  // tom: mais agudo, sem distorcer
+    }
+
+    [Fact]
+    public void Sem_o_kokoro_instalado_fica_desligado()
+    {
+        var options = Options();
+        options.KokoroModel = Path.Combine(_dir.Path, "nao-existe.onnx");
+        using var tts = new PiperTextToSpeech(options, new CapturingRunner(), NullLogger<PiperTextToSpeech>.Instance);
+        Assert.False(tts.Ready);
+    }
+}

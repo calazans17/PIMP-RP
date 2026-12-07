@@ -30,8 +30,17 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
     private Process? _process;
     private int _persistentFailures;
 
-    public bool Ready { get; } = options.Voice && File.Exists(options.VoiceModel)
-        && (File.Exists(options.VoiceCommand) || !options.VoiceCommand.Contains('/'));
+    // Piper ou Kokoro: os dois falam o mesmo protocolo (--json-input / --output_file).
+    private readonly string _command = options.UsesKokoro ? options.KokoroCommand : options.VoiceCommand;
+    private readonly string _model = options.UsesKokoro ? options.KokoroModel : options.VoiceModel;
+    private readonly double _tone = options.UsesKokoro ? options.KokoroTone : options.VoiceTone;
+
+    public bool Ready => options.Voice && File.Exists(_model)
+        && (File.Exists(_command) || !_command.Contains('/'))
+        && (!options.UsesKokoro || File.Exists(options.KokoroScript));
+
+    /// <summary>Qual motor está valendo (aparece no /health).</summary>
+    public string Engine => options.UsesKokoro ? "kokoro" : "piper";
 
     public async Task<byte[]?> SynthesizeAsync(string text, CancellationToken ct)
     {
@@ -49,9 +58,11 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
     public static string Clean(string text) => string.Join(' ', text.Split((char[])['\r', '\n'],
         StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
-    private string[] BaseArgs() =>
-        ["--model", options.VoiceModel,
-         "--length_scale", options.VoiceLengthScale.ToString(CultureInfo.InvariantCulture)];
+    private string[] BaseArgs() => options.UsesKokoro
+        ? [options.KokoroScript, "--model", options.KokoroModel, "--voices", options.KokoroVoices,
+           "--voice", options.KokoroVoice, "--speed", options.KokoroSpeed.ToString(CultureInfo.InvariantCulture)]
+        : ["--model", options.VoiceModel,
+           "--length_scale", options.VoiceLengthScale.ToString(CultureInfo.InvariantCulture)];
 
     private async Task<byte[]?> PersistentAsync(string text, CancellationToken ct)
     {
@@ -65,10 +76,10 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
 
             // O Piper escreve o caminho do arquivo quando termina a fala.
             var read = process.StandardOutput.ReadLineAsync(ct).AsTask();
-            if (await Task.WhenAny(read, Task.Delay(Timeout, ct)) != read || await read is null || !File.Exists(file))
+            if (await Task.WhenAny(read, Task.Delay(Timeout, ct)) != read || string.IsNullOrEmpty(await read) || !File.Exists(file))
                 throw new IOException("o Piper aberto não devolveu a fala a tempo");
             _persistentFailures = 0;
-            return Wav.Retime(await File.ReadAllBytesAsync(file, ct), options.VoiceTone);
+            return Wav.Retime(await File.ReadAllBytesAsync(file, ct), _tone);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -88,7 +99,7 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
     {
         if (_process is { HasExited: false }) return _process;
         KillProcess();
-        var psi = new ProcessStartInfo(options.VoiceCommand)
+        var psi = new ProcessStartInfo(_command)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -111,14 +122,14 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
         var file = TempFile();
         try
         {
-            var result = await runner.RunAsync(options.VoiceCommand, [.. BaseArgs(), "--output_file", file],
+            var result = await runner.RunAsync(_command, [.. BaseArgs(), "--output_file", file],
                 Path.GetTempPath(), text, Timeout, ct);
             if (!result.Ok || !File.Exists(file))
             {
                 logger.LogWarning("Piper falhou: {Error}", result.Describe());
                 return null;
             }
-            return Wav.Retime(await File.ReadAllBytesAsync(file, ct), options.VoiceTone);
+            return Wav.Retime(await File.ReadAllBytesAsync(file, ct), _tone);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

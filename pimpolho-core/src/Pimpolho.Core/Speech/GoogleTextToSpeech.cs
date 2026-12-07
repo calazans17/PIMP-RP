@@ -62,7 +62,7 @@ public sealed class GoogleTextToSpeech(SpeechOptions options, HttpClient http, I
 public sealed class FallbackTextToSpeech(ITextToSpeech primary, ITextToSpeech backup) : ITextToSpeech, IDisposable
 {
     /// <summary>Qual voz está valendo (aparece no /health).</summary>
-    public string Name => primary.Ready ? "google" : backup.Ready ? "piper" : "nenhuma";
+    public string Name => primary.Ready ? "google" : backup.Ready ? (backup as PiperTextToSpeech)?.Engine ?? "local" : "nenhuma";
 
     public void Dispose()
     {

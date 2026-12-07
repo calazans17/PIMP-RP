@@ -53,7 +53,11 @@ var _bubble: PanelContainer
 var _bubble_label: Label
 var _panel: PanelContainer
 var _panel_title: Label
-var _panel_text: Label
+var _panel_text: RichTextLabel
+var _panel_scroll: ScrollContainer
+var _dim: ColorRect
+var _bubble_tail: Control
+var _heard_pill: PanelContainer
 var _confirm: PanelContainer
 var _confirm_title: Label
 var _confirm_summary: Label
@@ -84,6 +88,7 @@ const RINGS := 12
 const RING_EVERY := 2.5
 
 const ACCENT := Color(0.56, 0.44, 0.98)
+const BUBBLE_COLOR := Color(1, 1, 1, 0.96)
 const MIC_COLOR := Color(0.22, 0.68, 0.62)
 const REC_COLOR := Color(0.9, 0.3, 0.36)
 
@@ -154,6 +159,11 @@ func _process(_delta: float) -> void:
 		_bubble.position = Vector2(
 			clampf(head.x - _bubble.size.x / 2.0, 8.0, width - _bubble.size.x - 8.0),
 			maxf(head.y - 100.0 - _bubble.size.y, 8.0))
+		# Rabinho embaixo do balão, apontando pra cabeça (sem sair das bordas do balão).
+		_bubble_tail.position = Vector2(
+			clampf(head.x, _bubble.position.x + 28.0, _bubble.position.x + _bubble.size.x - 28.0),
+			_bubble.position.y + _bubble.size.y - 2.0)
+	_bubble_tail.visible = _bubble.visible
 
 ## No celular o teclado virtual cobre a parte de baixo da tela: sobe a barra
 ## de conversa pra ficar logo acima dele enquanto ele estiver aberto.
@@ -165,8 +175,8 @@ func _follow_keyboard() -> void:
 		lift = keyboard * get_viewport().get_visible_rect().size.y / window_h
 	_bar.offset_top = -100.0 - lift
 	_bar.offset_bottom = -20.0 - lift
-	_heard_label.offset_top = -150.0 - lift
-	_heard_label.offset_bottom = -108.0 - lift
+	_heard_pill.offset_top = -156.0 - lift
+	_heard_pill.offset_bottom = -108.0 - lift
 	_lift_world(lift)
 
 ## Com o teclado aberto a barra sobe e ficava NA FRENTE do Pimpolho: sobe o
@@ -270,16 +280,16 @@ func _back_to_idle_if_listening() -> void:
 ## "Você: ..." — o que o Core entendeu da sua fala.
 func show_heard(text: String) -> void:
 	_heard_label.text = "Você: %s" % (text if text != "" else "(não entendi)")
-	_heard_label.visible = true
+	_heard_pill.visible = true
 	_heard_id += 1
 	var my_id := _heard_id
 	get_tree().create_timer(5.0).timeout.connect(func():
 		if my_id == _heard_id:
-			_heard_label.visible = false
+			_heard_pill.visible = false
 	)
 
 func heard_text() -> String:
-	return _heard_label.text if _heard_label.visible else ""
+	return _heard_label.text if _heard_pill.visible else ""
 
 # --- mensagens ---------------------------------------------------------------
 
@@ -589,12 +599,15 @@ func _on_confirm_requested(request_id: String, title: String, summary: String) -
 	_confirm_title.text = title
 	_confirm_summary.text = summary
 	_confirm.visible = true
+	_dim.visible = true
+	_pop(_confirm)
 
 func _answer_confirm(approved: bool) -> void:
 	if _confirm_id != "":
 		brain_client.send_confirm(_confirm_id, approved)
 	_confirm_id = ""
 	_confirm.visible = false
+	_dim.visible = _panel.visible
 
 ## Digitando = ouvindo (LISTENING). Saiu da caixa sem mandar = volta pro normal.
 func _on_input_focus(active: bool) -> void:
@@ -612,6 +625,8 @@ func _on_input_focus(active: bool) -> void:
 func show_speech(text: String, seconds: float) -> void:
 	_bubble_label.text = text
 	_bubble.reset_size()
+	if not _bubble.visible:
+		_pop(_bubble)
 	_bubble.visible = true
 	_bubble_id += 1
 	var my_id := _bubble_id
@@ -622,8 +637,37 @@ func show_speech(text: String, seconds: float) -> void:
 
 func show_panel(title: String, text: String) -> void:
 	_panel_title.text = title
-	_panel_text.text = text
+	_panel_text.text = linkify(text)
+	_panel_scroll.scroll_vertical = 0
 	_panel.visible = true
+	_dim.visible = true
+	_pop(_panel)
+
+func _close_panel() -> void:
+	_panel.visible = false
+	_dim.visible = _confirm.visible
+
+## Texto do painel em BBCode: escapa os colchetes e vira link tocável o que for endereço web.
+static func linkify(text: String) -> String:
+	var safe := text.replace("[", "[lb]")
+	var regex := RegEx.create_from_string("https?://[^\\s<>\\]]+")
+	var out := ""
+	var last := 0
+	for m in regex.search_all(safe):
+		var url := m.get_string().rstrip(".,;:!?)")
+		out += safe.substr(last, m.get_start() - last)
+		out += "[url=%s][color=#8fd3ff][u]%s[/u][/color][/url]" % [url, url]
+		last = m.get_start() + url.length()
+	return out + safe.substr(last)
+
+## Entrada com "pop": cresce de leve a partir do centro (balão, painel, confirmação).
+func _pop(control: Control) -> void:
+	control.pivot_offset = control.size / 2.0
+	control.scale = Vector2(0.85, 0.85)
+	control.modulate.a = 0.0
+	var tween := control.create_tween().set_parallel()
+	tween.tween_property(control, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(control, "modulate:a", 1.0, 0.12)
 
 func is_bubble_visible() -> bool:
 	return _bubble.visible
@@ -772,76 +816,135 @@ func _build_ui() -> void:
 	_mic_button.pressed.connect(_on_mic_pressed)
 	bar.add_child(_mic_button)
 
+	# "Você: ..." numa pílula escura logo acima da barra.
+	_heard_pill = _make_panel(Color(0.1, 0.11, 0.19, 0.88), 24, Color(0.55, 0.62, 1.0, 0.5))
+	_heard_pill.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_heard_pill.offset_left = 28.0
+	_heard_pill.offset_right = -28.0
+	_heard_pill.offset_top = -156.0
+	_heard_pill.offset_bottom = -108.0
+	_heard_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_heard_pill.visible = false
 	_heard_label = Label.new()
-	_heard_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_heard_label.offset_left = 28.0
-	_heard_label.offset_right = -28.0
-	_heard_label.offset_top = -150.0
-	_heard_label.offset_bottom = -108.0
 	_heard_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_heard_label.add_theme_font_size_override("font_size", 21)
 	_heard_label.add_theme_color_override("font_color", Color(0.9, 0.92, 1.0))
-	_heard_label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.1))
-	_heard_label.add_theme_constant_override("outline_size", 6)
-	_heard_label.visible = false
-	_root.add_child(_heard_label)
+	_heard_pill.add_child(_heard_label)
+	_root.add_child(_heard_pill)
 
-	_bubble = _make_panel(Color(1, 1, 1, 0.95))
+	# Balão de fala: branco, bem redondo, com sombra e um rabinho apontando pro Pimpolho.
+	_bubble_tail = Control.new()
+	_bubble_tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bubble_tail.visible = false
+	_bubble_tail.draw.connect(func():
+		_bubble_tail.draw_colored_polygon(PackedVector2Array([
+			Vector2(-14, 0), Vector2(14, 0), Vector2(0, 22)]), BUBBLE_COLOR))
+	_root.add_child(_bubble_tail)
+	_bubble = _make_panel(BUBBLE_COLOR, 22)
 	_bubble.custom_minimum_size = Vector2(120, 0)
+	_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bubble.visible = false
 	_bubble_label = Label.new()
 	_bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_bubble_label.custom_minimum_size = Vector2(320, 0)
-	_bubble_label.add_theme_color_override("font_color", Color(0.1, 0.1, 0.15))
+	_bubble_label.add_theme_color_override("font_color", Color(0.12, 0.12, 0.2))
 	_bubble.add_child(_bubble_label)
 	_root.add_child(_bubble)
 
-	_panel = _make_panel(Color(0.12, 0.13, 0.2, 0.95))
-	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_panel.offset_left = 20.0
-	_panel.offset_right = -20.0
-	_panel.offset_top = 72.0
+	# Fundo escurecido atrás do painel e da confirmação (tocar nele fecha o painel).
+	_dim = ColorRect.new()
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.color = Color(0.02, 0.02, 0.06, 0.45)
+	_dim.visible = false
+	_dim.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed and not _confirm.visible:
+			_close_panel())
+	_root.add_child(_dim)
+
+	# Painel: cartão no meio da tela, com rolagem e links que dá pra tocar.
+	_panel = _make_panel(Color(0.11, 0.12, 0.2, 0.97), 24, Color(0.45, 0.55, 1.0, 0.6))
+	_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_panel.offset_left = -330.0
+	_panel.offset_right = 330.0
+	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_panel.visible = false
 	var pbox := VBoxContainer.new()
+	pbox.add_theme_constant_override("separation", 14)
 	_panel.add_child(pbox)
 	_panel_title = Label.new()
-	_panel_title.add_theme_font_size_override("font_size", 20)
+	_panel_title.add_theme_font_size_override("font_size", 26)
+	_panel_title.add_theme_color_override("font_color", Color(0.75, 0.82, 1.0))
 	pbox.add_child(_panel_title)
-	_panel_text = Label.new()
-	_panel_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_panel_text.custom_minimum_size = Vector2(600, 0)
-	pbox.add_child(_panel_text)
-	var close := Button.new()
-	close.text = "Fechar"
-	close.pressed.connect(func(): _panel.visible = false)
+	_panel_scroll = ScrollContainer.new()
+	_panel_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pbox.add_child(_panel_scroll)
+	_panel_text = RichTextLabel.new()
+	_panel_text.bbcode_enabled = true
+	_panel_text.fit_content = true
+	_panel_text.scroll_active = false
+	_panel_text.selection_enabled = false
+	_panel_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel_text.add_theme_font_size_override("normal_font_size", 22)
+	_panel_text.meta_clicked.connect(func(meta): OS.shell_open(str(meta)))
+	_panel_text.resized.connect(_fit_panel_scroll)
+	_panel_scroll.add_child(_panel_text)
+	var close := _pill_button("Fechar", Color(0.3, 0.36, 0.62))
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	close.pressed.connect(_close_panel)
 	pbox.add_child(close)
 	_root.add_child(_panel)
 
-	_confirm = _make_panel(Color(0.25, 0.2, 0.08, 0.97))
-	_confirm.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_confirm.offset_left = 40.0
-	_confirm.offset_right = -40.0
-	_confirm.offset_top = 320.0
+	# Confirmação: cartão em destaque (borda âmbar) com botões grandes.
+	_confirm = _make_panel(Color(0.14, 0.12, 0.08, 0.98), 24, Color(1.0, 0.72, 0.25, 0.9))
+	_confirm.set_anchors_preset(Control.PRESET_CENTER)
+	_confirm.offset_left = -310.0
+	_confirm.offset_right = 310.0
+	_confirm.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_confirm.visible = false
 	var cbox := VBoxContainer.new()
+	cbox.add_theme_constant_override("separation", 16)
 	_confirm.add_child(cbox)
 	_confirm_title = Label.new()
-	_confirm_title.add_theme_font_size_override("font_size", 20)
+	_confirm_title.add_theme_font_size_override("font_size", 26)
+	_confirm_title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45))
+	_confirm_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cbox.add_child(_confirm_title)
 	_confirm_summary = Label.new()
 	_confirm_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_summary.custom_minimum_size = Vector2(560, 0)
 	cbox.add_child(_confirm_summary)
 	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 16)
 	cbox.add_child(buttons)
-	var yes := Button.new()
-	yes.text = "Sim, pode"
-	yes.pressed.connect(_answer_confirm.bind(true))
-	buttons.add_child(yes)
-	var no := Button.new()
-	no.text = "Não"
+	var no := _pill_button("Não", Color(0.32, 0.3, 0.36))
+	no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	no.pressed.connect(_answer_confirm.bind(false))
 	buttons.add_child(no)
+	var yes := _pill_button("Sim, pode", Color(0.2, 0.62, 0.38))
+	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	yes.pressed.connect(_answer_confirm.bind(true))
+	buttons.add_child(yes)
 	_root.add_child(_confirm)
+
+## Texto curto: o painel fica do tamanho dele. Comprido: para em ~60% da tela e rola.
+func _fit_panel_scroll() -> void:
+	var limit := get_viewport().get_visible_rect().size.y * 0.6 if is_inside_tree() else 600.0
+	_panel_scroll.custom_minimum_size.y = minf(_panel_text.size.y, limit)
+
+## Botão em pílula (fácil de acertar com o dedo).
+func _pill_button(text: String, color: Color) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(160, 58)
+	button.focus_mode = Control.FOCUS_NONE
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = color.lightened(0.12) if state == "hover" else color.darkened(0.15) if state == "pressed" else color
+		style.set_corner_radius_all(29)
+		style.set_content_margin_all(10)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", Color(1, 1, 1))
+	return button
 
 ## Botão redondo com ícone desenhado em código (emoji nem sempre existe na
 ## fonte do celular, e assim o ícone fica nítido em qualquer tela).
@@ -888,11 +991,19 @@ func _set_mic_recording(recording: bool) -> void:
 	_mic_icon.set_meta("icon", "stop" if recording else "mic")
 	_mic_icon.queue_redraw()
 
-func _make_panel(color: Color) -> PanelContainer:
+func _make_panel(color: Color, radius := 12, border := Color(0, 0, 0, 0)) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
-	style.set_corner_radius_all(12)
-	style.set_content_margin_all(12)
+	style.set_corner_radius_all(radius)
+	style.set_content_margin_all(maxf(12.0, radius * 0.75))
+	if border.a > 0.0:
+		style.set_border_width_all(2)
+		style.border_color = border
+	if radius > 12:
+		# Sombra macia: o cartão "descola" do quarto.
+		style.shadow_color = Color(0, 0, 0, 0.35)
+		style.shadow_size = 10
+		style.shadow_offset = Vector2(0, 4)
 	panel.add_theme_stylebox_override("panel", style)
 	return panel
