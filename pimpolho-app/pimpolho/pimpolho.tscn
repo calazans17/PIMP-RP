@@ -23,6 +23,22 @@ scale = Vector2(1, 0)
 polygon = PackedVector2Array(-6, -13, 6, -13, 6, 13, -6, 13)
 color = Color(0.9843, 0.9804, 0.9804, 1)
 
+[node name="Chapeu" type="Node2D" parent="Sprite2D"]
+position = Vector2(0, -42)
+rotation = -0.1
+
+[node name="Aba" type="Polygon2D" parent="Sprite2D/Chapeu"]
+polygon = PackedVector2Array(-20, -2, 20, -2, 20, 3, -20, 3)
+color = Color(0.1, 0.1, 0.15, 1)
+
+[node name="Copa" type="Polygon2D" parent="Sprite2D/Chapeu"]
+polygon = PackedVector2Array(-12, -2, 12, -2, 11, -26, -11, -26)
+color = Color(0.15, 0.15, 0.22, 1)
+
+[node name="Fita" type="Polygon2D" parent="Sprite2D/Chapeu"]
+polygon = PackedVector2Array(-12, -2, 12, -2, 12, -8, -12, -8)
+color = Color(0.85, 0.2, 0.3, 1)
+
 [node name="VoicePlayback" type="AudioStreamPlayer2D" parent="."]
 
 [node name="StateMachine" type="Node" parent="."]

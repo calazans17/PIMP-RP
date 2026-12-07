@@ -19,6 +19,7 @@ const EXPRESSIONS_DIR := "res://pimpolho/sprites/expressions/"
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var eyelid_l: Polygon2D = $Sprite2D/EyelidL
 @onready var eyelid_r: Polygon2D = $Sprite2D/EyelidR
+@onready var hat: Node2D = $Sprite2D/Chapeu
 @onready var voice_playback: AudioStreamPlayer2D = $VoicePlayback
 @onready var state_machine: PimpolhoStateMachine = $StateMachine
 
@@ -558,6 +559,8 @@ func _turn(facing_left: bool) -> void:
 		var mirror := -1.0 if facing_left else 1.0
 		eyelid_l.position.x = _eyelid_l_base_x * mirror
 		eyelid_r.position.x = _eyelid_r_base_x * mirror
+		# O chapéu também é nó-filho: espelha a inclinação pra ficar de lado.
+		hat.scale.x = mirror
 	)
 	turn_tween.tween_property(sprite, "scale:x", 1.0, 0.09)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
