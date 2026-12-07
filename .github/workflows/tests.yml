@@ -63,6 +63,8 @@ jobs:
           curl -sf localhost:8080/health | grep -q '"brain":"assinatura"'
           curl -sf localhost:8080/health | grep -q '"voz":true'
           docker exec core claude --version
+          # Voz robótica: Piper aberto (3 falas seguidas, mostra o tempo de cada uma).
+          docker exec core dotnet Pimpolho.Core.dll --testar-voz
           # Voz: baixa o modelo tiny e carrega o Whisper (pega biblioteca nativa faltando na imagem).
           for i in $(seq 1 60); do curl -sf localhost:8080/health | grep -q '"stt":"baixando' || break; sleep 3; done
           docker logs core | tail -20

@@ -29,6 +29,8 @@ public sealed record PimpolhoStatus
     public double? Social { get; init; }
     public string? Action { get; init; }
     public string? Target { get; init; }
+    /// <summary>Versão do app (número do build) que está rodando no celular.</summary>
+    public int? App { get; init; }
 }
 
 /// <summary>Mensagens Godot -> Core.</summary>
@@ -85,5 +87,25 @@ public sealed record OutboundMessage
 
 public static class CoreInfo
 {
-    public const string Version = "0.7.0-voz";
+    public const string Version = "0.9.0";
+
+    /// <summary>Commit do código (o Render passa RENDER_GIT_COMMIT; no PC, PIMPOLHO_COMMIT).</summary>
+    public static string Commit
+    {
+        get
+        {
+            var sha = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")
+                      ?? Environment.GetEnvironmentVariable("PIMPOLHO_COMMIT") ?? "";
+            return sha.Length > 7 ? sha[..7] : sha;
+        }
+    }
+
+    /// <summary>As últimas novidades (novidades.md), pro Pimpolho saber o que mudou nele.</summary>
+    public static string News(int maxChars = 1500)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "novidades.md");
+        if (!File.Exists(path)) return "";
+        var text = File.ReadAllText(path).Trim();
+        return text.Length > maxChars ? text[..maxChars] + "..." : text;
+    }
 }

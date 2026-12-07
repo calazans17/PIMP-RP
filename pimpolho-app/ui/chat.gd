@@ -47,6 +47,7 @@ var _heard_id := 0
 var _talking := false
 var _talk_id := 0
 var _root: Control
+var _update_button: Button
 var _bar: PanelContainer
 var _mic_icon: Control
 var _status_dot: Label
@@ -78,8 +79,9 @@ func setup() -> void:
 	_on_connection_changed(brain_client.is_connected_to_core(), brain_client.brain_name)
 	var updater := get_node_or_null("/root/Atualizador")
 	if updater != null:
-		updater.update_ready.connect(func(_v):
-			show_speech("Baixei uma versão nova de mim! Fecha e abre o app pra eu me atualizar.", 6.0))
+		updater.update_ready.connect(func(v):
+			_update_button.text = "Reabrir (v%d)" % v
+			show_speech("Baixei uma versão nova de mim! Toca em Reabrir pra eu me atualizar.", 6.0))
 		updater.apk_needed.connect(func(v):
 			show_panel("Atualização %d" % v, "Essa versão precisa de um APK novo (mudou algo nativo).\n" +
 				"Baixe em github.com/calazans17/PIMP-RP/actions > APK Android > pimpolho-apk."))
@@ -189,7 +191,7 @@ func send_recording(stream: AudioStreamWAV) -> String:
 		_back_to_idle_if_listening()
 		return ""
 	var pcm := PimpolhoVoicePacker.to_pcm16_mono_16k(stream)
-	var id := brain_client.send_audio_message(pcm, PimpolhoVoicePacker.TARGET_RATE, life_controller.get_status())
+	var id := brain_client.send_audio_message(pcm, PimpolhoVoicePacker.TARGET_RATE, _status())
 	if id == "":
 		_back_to_idle_if_listening()
 		show_speech("Não consegui mandar sua voz.", 3.0)
@@ -227,7 +229,9 @@ func _submit(text: String = "") -> void:
 		_run_command(text)
 		return
 	var offline := not brain_client.is_connected_to_core()
-	var id := brain_client.send_user_message(text, life_controller.get_status())
+	if voice != null:
+		voice.stop()  # pergunta nova interrompe a fala anterior
+	var id := brain_client.send_user_message(text, _status())
 	if id == "":
 		show_speech("Calma, ainda tô acordando meu cérebro...", 3.0)
 		return
@@ -246,6 +250,34 @@ func _wait_for_core(id: String) -> void:
 			brain_client.drop_pending()
 			brain_actions.end_turn(id)
 			show_speech("Não consegui acordar meu cérebro. Tenta de novo daqui a pouco?", 4.0)
+	)
+
+## Status do Pimpolho + versão do app (pra ele saber em que versão está).
+func _status() -> Dictionary:
+	var status: Dictionary = life_controller.get_status()
+	var updater := get_node_or_null("/root/Atualizador")
+	if updater != null:
+		status["app"] = updater.running_version
+	return status
+
+## Botão "Atualizar": procura versão nova agora. Se já baixou, fecha o app
+## (no Android não dá pra reiniciar sozinho: é só abrir de novo).
+func update_now() -> void:
+	var updater := get_node_or_null("/root/Atualizador")
+	if updater == null or not updater.enabled():
+		show_panel("Versão", (updater.describe() + "\n\n" if updater != null else "") +
+			"A atualização automática só funciona no app do celular.")
+		return
+	if updater.pending_version > 0:
+		show_speech("Vou fechar pra me atualizar. Abre o app de novo!", 3.0)
+		get_tree().create_timer(2.5).timeout.connect(func(): get_tree().quit())
+		return
+	_update_button.text = "Procurando..."
+	updater.check_now()
+	get_tree().create_timer(15.0).timeout.connect(func():
+		if updater.pending_version == 0:
+			_update_button.text = "Atualizar"
+			show_speech("Já estou na versão mais nova (v%d)." % updater.running_version, 3.0)
 	)
 
 func _run_command(text: String) -> void:
@@ -380,6 +412,30 @@ func _build_ui() -> void:
 	_status_label.add_theme_color_override("font_color", Color(0.88, 0.9, 1.0))
 	chip_row.add_child(_status_label)
 	_root.add_child(chip)
+
+	# Botão "Atualizar" (canto de cima à direita): procura versão nova do app agora.
+	_update_button = Button.new()
+	_update_button.text = "Atualizar"
+	_update_button.focus_mode = Control.FOCUS_NONE
+	_update_button.add_theme_font_size_override("font_size", 18)
+	_update_button.add_theme_color_override("font_color", Color(0.88, 0.9, 1.0))
+	var button_style := StyleBoxFlat.new()
+	button_style.bg_color = Color(0.08, 0.09, 0.15, 0.75)
+	button_style.set_corner_radius_all(18)
+	button_style.content_margin_left = 14
+	button_style.content_margin_right = 14
+	button_style.content_margin_top = 8
+	button_style.content_margin_bottom = 8
+	for state in ["normal", "hover", "pressed", "focus"]:
+		_update_button.add_theme_stylebox_override(state, button_style)
+	_update_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_update_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_update_button.offset_left = -150
+	_update_button.offset_right = -16
+	_update_button.offset_top = 16
+	_update_button.offset_bottom = 58
+	_update_button.pressed.connect(update_now)
+	_root.add_child(_update_button)
 
 	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
 	_bar = PanelContainer.new()

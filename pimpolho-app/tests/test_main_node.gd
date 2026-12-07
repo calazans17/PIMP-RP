@@ -604,6 +604,9 @@ func _test_voice() -> void:
 	_check("pacote de outro nativo não serve (precisa de APK)", not upd.pack_fits({"versao": 12, "nativo": 2}, 10, 1))
 	_check("autoload Atualizador existe e não baixa nada fora do celular",
 		upd != null and not upd.enabled())
+	chat.update_now()
+	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat._update_button.text == "Atualizar")
+	_check("status leva a versão do app", chat._status().has("app"))
 
 	# Fala com áudio do Core (Piper): WAV vira AudioStreamWAV e a voz do celular não repete.
 	var pcm16 := PackedByteArray()

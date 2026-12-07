@@ -70,6 +70,22 @@ builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
 
 var app = builder.Build();
+
+// Teste da voz (CI e PC de casa): fala 3 frases e mostra quanto demorou cada uma.
+if (args.Contains("--testar-voz"))
+{
+    var voz = app.Services.GetRequiredService<ITextToSpeech>();
+    if (!voz.Ready) { Console.WriteLine("voz desligada (sem Piper ou sem modelo)"); return 1; }
+    foreach (var frase in new[] { "Oi! Eu sou o Pimpolho.", "Testando a minha voz robótica.", "Tudo certo por aqui." })
+    {
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+        var wav = await voz.SynthesizeAsync(frase, CancellationToken.None);
+        Console.WriteLine($"{(wav is null ? "FALHOU" : $"{wav.Length} bytes")} em {relogio.ElapsedMilliseconds} ms: {frase}");
+        if (wav is null || wav.Length < 1000) return 1;
+    }
+    (voz as IDisposable)?.Dispose();
+    return 0;
+}
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 
 app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt,
@@ -127,6 +143,7 @@ if (options.Email && subscriptionToken is not null)
         "não carrega os conectores do claude.ai. Tire o token e faça /login no servidor (ver deploy/oracle/LEIAME.md).");
 
 app.Run();
+return 0;
 
 /// <summary>Escolhe o cérebro: API do Claude, assinatura (Claude Code) ou offline.</summary>
 public static class BrainSelection

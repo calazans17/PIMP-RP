@@ -22,6 +22,7 @@ var robot := true
 const ROBOT_BUS := "Robo"
 
 var _player: AudioStreamPlayer
+var _queue: Array[AudioStreamWAV] = []
 ## A próxima fala já veio com áudio do Core: não usa a voz do celular.
 var _skip_next_tts := false
 
@@ -33,6 +34,7 @@ func _ready() -> void:
 	_ensure_robot_bus()
 	_player = AudioStreamPlayer.new()
 	_player.bus = ROBOT_BUS if robot else "Master"
+	_player.finished.connect(_on_player_finished)
 	add_child(_player)
 	voice_id = pick_voice()
 	if voice_id == "":
@@ -73,18 +75,28 @@ func expect_server_audio() -> void:
 	_skip_next_tts = true
 
 ## Toca a fala que o Core gerou (Piper), passando pelo bus "Robo".
+## Falas seguidas (ex: "deixa eu ver" + a resposta) tocam em fila, na ordem.
 func play_wav(wav: PackedByteArray) -> void:
 	var stream := wav_from_bytes(wav)
 	if stream == null or not enabled:
 		return
-	stop()
+	if _player.playing:
+		_queue.append(stream)
+		return
 	_player.stream = stream
 	_player.play()
+
+func _on_player_finished() -> void:
+	if not _queue.is_empty():
+		_player.stream = _queue.pop_front()
+		_player.play()
 
 func is_playing_audio() -> bool:
 	return _player != null and _player.playing
 
+## Para tudo (ex: a pessoa começou a falar ou mandou outra mensagem).
 func stop() -> void:
+	_queue.clear()
 	if _player != null:
 		_player.stop()
 	if voice_id != "":

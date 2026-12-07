@@ -25,6 +25,7 @@ public static class StatusFormatter
             Append(sb, "social", s.Social);
             Append(sb, "ultima_acao", s.Action);
             Append(sb, "objeto", s.Target);
+            if (s.App is > 0) sb.Append(" versao_app=").Append(s.App);
             sb.Append("</status>\n");
         }
         sb.Append("<usuario>").Append(turn.Text.Trim()).Append("</usuario>");

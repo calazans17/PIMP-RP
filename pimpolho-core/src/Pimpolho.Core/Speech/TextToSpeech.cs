@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using Pimpolho.Core.Agent;
 
 namespace Pimpolho.Core.Speech;
@@ -7,30 +10,109 @@ namespace Pimpolho.Core.Speech;
 public interface ITextToSpeech
 {
     bool Ready { get; }
-    /// <summary>WAV (PCM 16 bits mono), ou null se não deu (aí o app usa a voz do celular).</summary>
+    /// <summary>WAV (PCM 16 bits mono), ou null se não deu (aí fica só o balão).</summary>
     Task<byte[]?> SynthesizeAsync(string text, CancellationToken ct);
 }
 
 /// <summary>
 /// Piper (programa de voz livre que roda na CPU, sem internet), com uma voz em
 /// português do Brasil. Vem na imagem Docker em /opt/piper; no PC, sem ele, fica desligado.
+///
+/// Fica ABERTO entre uma fala e outra (--json-input: uma linha por fala), pra não
+/// carregar o modelo de voz toda vez, que é o que mais demora. Se o modo aberto
+/// falhar, cai pro jeito simples (abre o Piper por fala).
 /// </summary>
 public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runner, ILogger<PiperTextToSpeech> logger)
-    : ITextToSpeech
+    : ITextToSpeech, IDisposable
 {
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    private readonly SemaphoreSlim _lock = new(1, 1);
+    private Process? _process;
+    private int _persistentFailures;
+
     public bool Ready { get; } = options.Voice && File.Exists(options.VoiceModel)
         && (File.Exists(options.VoiceCommand) || !options.VoiceCommand.Contains('/'));
 
     public async Task<byte[]?> SynthesizeAsync(string text, CancellationToken ct)
     {
         if (!Ready || string.IsNullOrWhiteSpace(text)) return null;
-        var file = Path.Combine(Path.GetTempPath(), $"pimpolho-voz-{Guid.NewGuid():N}.wav");
+        var clean = Clean(text);
+        if (_persistentFailures < 2)
+        {
+            var wav = await PersistentAsync(clean, ct);
+            if (wav is not null) return wav;
+        }
+        return await OneShotAsync(clean, ct);
+    }
+
+    /// <summary>Uma linha só, sem quebras (cada linha vira uma fala no Piper).</summary>
+    public static string Clean(string text) => string.Join(' ', text.Split((char[])['\r', '\n'],
+        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private string[] BaseArgs() =>
+        ["--model", options.VoiceModel,
+         "--length_scale", options.VoiceLengthScale.ToString(CultureInfo.InvariantCulture)];
+
+    private async Task<byte[]?> PersistentAsync(string text, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        var file = TempFile();
         try
         {
-            var result = await runner.RunAsync(options.VoiceCommand,
-                ["--model", options.VoiceModel, "--output_file", file,
-                 "--length_scale", options.VoiceLengthScale.ToString(CultureInfo.InvariantCulture)],
-                Path.GetTempPath(), text.Trim(), TimeSpan.FromSeconds(20), ct);
+            var process = EnsureProcess();
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { text, output_file = file }));
+            await process.StandardInput.FlushAsync(ct);
+
+            // O Piper escreve o caminho do arquivo quando termina a fala.
+            var read = process.StandardOutput.ReadLineAsync(ct).AsTask();
+            if (await Task.WhenAny(read, Task.Delay(Timeout, ct)) != read || await read is null || !File.Exists(file))
+                throw new IOException("o Piper aberto não devolveu a fala a tempo");
+            _persistentFailures = 0;
+            return await File.ReadAllBytesAsync(file, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _persistentFailures++;
+            logger.LogWarning("Piper aberto falhou ({Error}); usando o modo simples", ex.Message);
+            KillProcess();
+            return null;
+        }
+        finally
+        {
+            TryDelete(file);
+            _lock.Release();
+        }
+    }
+
+    private Process EnsureProcess()
+    {
+        if (_process is { HasExited: false }) return _process;
+        KillProcess();
+        var psi = new ProcessStartInfo(options.VoiceCommand)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+            WorkingDirectory = Path.GetTempPath(),
+        };
+        foreach (var a in BaseArgs()) psi.ArgumentList.Add(a);
+        psi.ArgumentList.Add("--json-input");
+        _process = Process.Start(psi) ?? throw new IOException("não consegui abrir o Piper");
+        _process.ErrorDataReceived += (_, _) => { };  // o Piper fala bastante no stderr; só descarta
+        _process.BeginErrorReadLine();
+        return _process;
+    }
+
+    private async Task<byte[]?> OneShotAsync(string text, CancellationToken ct)
+    {
+        var file = TempFile();
+        try
+        {
+            var result = await runner.RunAsync(options.VoiceCommand, [.. BaseArgs(), "--output_file", file],
+                Path.GetTempPath(), text, Timeout, ct);
             if (!result.Ok || !File.Exists(file))
             {
                 logger.LogWarning("Piper falhou: {Error}", result.Describe());
@@ -45,7 +127,23 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
         }
         finally
         {
-            try { File.Delete(file); } catch (IOException) { }
+            TryDelete(file);
         }
     }
+
+    private static string TempFile() => Path.Combine(Path.GetTempPath(), $"pimpolho-voz-{Guid.NewGuid():N}.wav");
+
+    private static void TryDelete(string file)
+    {
+        try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private void KillProcess()
+    {
+        try { if (_process is { HasExited: false }) _process.Kill(true); } catch (Exception) { }
+        _process?.Dispose();
+        _process = null;
+    }
+
+    public void Dispose() => KillProcess();
 }

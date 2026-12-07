@@ -193,8 +193,12 @@ public sealed class BrainSession(
         marked["voz"] = "servidor";
         await SendAsync(OutboundMessage.Action(replyTo, name, marked), ct);
 
-        _ = Task.Run(async () =>
+        // Em fila: cada fala espera a anterior, pra os áudios chegarem na ordem.
+        Task previous;
+        lock (_voiceLock) previous = _voiceChain;
+        var next = Task.Run(async () =>
         {
+            try { await previous; } catch (Exception) { }
             var voice = new JsonObject { ["texto"] = text };
             try
             {
@@ -209,7 +213,11 @@ public sealed class BrainSession(
             }
             await SafeSendAsync(OutboundMessage.Action(replyTo, "voz_audio", voice));
         }, CancellationToken.None);
+        lock (_voiceLock) _voiceChain = next;
     }
+
+    private readonly object _voiceLock = new();
+    private Task _voiceChain = Task.CompletedTask;
 
     public async Task<bool> RequestConfirmationAsync(string title, string summary, CancellationToken ct)
     {

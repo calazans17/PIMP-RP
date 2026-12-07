@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Pimpolho.Core.Tasks;
+using Pimpolho.Core.Protocol;
 
 namespace Pimpolho.Core.Brain;
 
@@ -558,7 +559,18 @@ public static class SubscriptionPrompt
         """;
 
     public static string Build(string memoryBlock, bool projects, bool routines = false, bool email = false) =>
-        Text + (projects ? ProjectsText : "") + (routines ? RoutinesText : "") + (email ? EmailText : NoEmailText) + memoryBlock;
+        Text + (projects ? ProjectsText : "") + (routines ? RoutinesText : "") + (email ? EmailText : NoEmailText)
+        + VersionText() + memoryBlock;
+
+    /// <summary>Quem ele é por dentro: versões e o que mudou (pra responder "o que tem de novo?").</summary>
+    public static string VersionText()
+    {
+        var news = CoreInfo.News();
+        var commit = CoreInfo.Commit.Length > 0 ? $" (commit {CoreInfo.Commit})" : "";
+        return $"\n\nSuas versões: cérebro (Core) {CoreInfo.Version}{commit}; a versão do app no celular vem em " +
+               "<status> como versao_app. Se perguntarem da sua versão ou do que mudou, use isto" +
+               (news.Length > 0 ? $":\n{news}" : ".");
+    }
 
     public const string NoEmailText = """
 
