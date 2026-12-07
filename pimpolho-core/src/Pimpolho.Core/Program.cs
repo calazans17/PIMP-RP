@@ -93,6 +93,35 @@ if (args.Contains("--testar-voz"))
     (voz as IDisposable)?.Dispose();
     return 0;
 }
+if (args.Contains("--testar-ouvido"))
+{
+    // Fala frases com a voz do Pimpolho e passa pelo Whisper: mede o modo rápido contra o normal.
+    var voz = app.Services.GetRequiredService<ITextToSpeech>();
+    if (app.Services.GetRequiredService<ISpeechToText>() is not WhisperSpeechToText ouvido || !voz.Ready)
+    {
+        Console.WriteLine("sem voz ou sem Whisper");
+        return 1;
+    }
+    speechOptions.Enabled = true;
+    await ouvido.InitializeAsync(CancellationToken.None);
+    if (!ouvido.Ready) { Console.WriteLine("Whisper: " + ouvido.Status); return 1; }
+    foreach (var frase in new[] { "Pimpolho, que horas são?", "Ei, Pimpolho!", "Me lembra de tirar o lixo amanhã às oito da manhã, por favor." })
+    {
+        var wav = await voz.SynthesizeAsync(frase, CancellationToken.None);
+        if (wav is null) { Console.WriteLine("voz falhou"); return 1; }
+        var (pcm, taxa, canais) = Wav.ToPcm16(wav);
+        var amostras = AudioConvert.Pcm16ToWhisper(pcm, taxa, canais);
+        foreach (var rapido in new[] { true, false, true })
+        {
+            speechOptions.Fast = rapido;
+            var relogio = System.Diagnostics.Stopwatch.StartNew();
+            var texto = await ouvido.TranscribeAsync(amostras, CancellationToken.None);
+            Console.WriteLine($"{(rapido ? "rápido" : "normal")} {relogio.ElapsedMilliseconds} ms ({amostras.Length / 16000.0:0.0} s): \"{texto}\" <- {frase}");
+        }
+    }
+    ouvido.Dispose();
+    return 0;
+}
 // Aquece a voz assim que o servidor sobe: o Piper carrega o modelo agora, e não na
 // primeira fala (que senão demora vários segundos a mais, principalmente acordando no Render).
 app.Lifetime.ApplicationStarted.Register(() =>

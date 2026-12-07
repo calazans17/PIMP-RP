@@ -112,6 +112,8 @@ public sealed class BrainSession(
     }, ct);
 
     /// <summary>Voz: transcreve, devolve o texto pro Godot mostrar e segue como uma mensagem normal.</summary>
+    private static readonly string[] CallReplies = ["Oi! Pode falar.", "Opa, tô aqui!", "Hm? Fala!", "Oi oi! Diz aí."];
+
     private Task RunAudioTurnAsync(InboundMessage msg, CancellationToken ct) => RunExclusiveAsync(msg, async () =>
     {
         if (stt is null || !stt.Ready)
@@ -152,6 +154,14 @@ public sealed class BrainSession(
         if (string.IsNullOrWhiteSpace(text))
         {
             await SendActionAsync("falar", new JsonObject { ["texto"] = "Não entendi. Fala de novo?" }, ct);
+        }
+        else if (msg.Escuta is not null && WakeWord.OnlyName(text))
+        {
+            // Só chamou: responde na hora (sem gastar o cérebro) e o app abre a conversa.
+            await SendActionAsync("falar", new JsonObject
+            {
+                ["texto"] = CallReplies[Random.Shared.Next(CallReplies.Length)],
+            }, ct);
         }
         else
         {

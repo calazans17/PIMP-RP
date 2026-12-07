@@ -716,12 +716,15 @@ func _test_listener() -> void:
 	var client: PimpolhoBrainClient = room.brain_client
 	var actions: PimpolhoBrainActions = room.brain_actions
 	var chat = room.chat
-	chat._listen_id = "a77"
+	chat._listen_ids.assign(["a77", "a78"])
 	_core({"type": "transcript", "reply_to": "a77", "text": "vou na padaria", "ignorado": true})
-	_check("ouvinte: fala sem o nome é ignorada (não vira turno)", chat._listen_id == "" and not actions.is_waiting())
-	chat._listen_id = "a78"
+	_check("ouvinte: fala sem o nome é ignorada (não vira turno)", chat._listen_ids == ["a78"] and not actions.is_waiting())
+	chat.listener.enabled = true
+	chat._update_listener()
+	_check("ouvinte: esperando a transcrição o ouvido segue aberto", not chat.listener.paused)
+	chat.listener.enabled = false
 	_core({"type": "transcript", "reply_to": "a78", "text": "Pimpolho, oi"})
-	_check("ouvinte: com o nome vira turno de conversa", chat._listen_id == "" and actions.is_waiting())
+	_check("ouvinte: com o nome vira turno de conversa", chat._listen_ids.is_empty() and actions.is_waiting())
 	chat.listener.enabled = true
 	_core({"type": "done", "reply_to": "a78"})
 	_check("ouvinte: depois da resposta abre a janela de conversa", chat.in_conversation() and not actions.is_waiting())

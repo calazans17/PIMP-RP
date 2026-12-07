@@ -27,6 +27,26 @@ public static class WakeWord
         return false;
     }
 
+    private static readonly HashSet<string> Greetings =
+        ["oi", "ei", "eii", "o", "e", "ai", "ola", "hey", "opa", "fala", "alo", "psiu", "ow", "oww"];
+
+    /// <summary>
+    /// Só chamou ("Pimpolho?", "Ei, Pimpolho!"), sem pedido: dá pra responder na hora,
+    /// sem esperar o cérebro, e a pessoa fala o resto em seguida.
+    /// </summary>
+    public static bool OnlyName(string text)
+    {
+        var words = Normalize(text).Replace(".", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var named = false;
+        for (var i = 0; i < words.Length; i++)
+        {
+            if (Close(words[i])) { named = true; continue; }
+            if (i + 1 < words.Length && Close(words[i] + words[i + 1])) { named = true; i++; continue; }
+            if (!Greetings.Contains(words[i])) return false;
+        }
+        return named;
+    }
+
     /// <summary>Barulho que virou texto: vazio, uma sílaba, ou frase típica de alucinação do Whisper.</summary>
     public static bool IsNoise(string text)
     {

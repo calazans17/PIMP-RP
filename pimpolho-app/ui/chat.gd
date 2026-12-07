@@ -75,7 +75,8 @@ var _mic_icon: Control
 var _status_dot: Label
 var listener: PimpolhoListener
 var _listen_button: Button
-var _listen_id := ""
+## Trechos do modo ouvinte esperando o Core transcrever (o ouvido segue aberto enquanto isso).
+var _listen_ids: Array[String] = []
 var _conversation_until := 0.0
 var _quiet_since := 0.0
 var _reopen_when_ready := false
@@ -104,9 +105,7 @@ func setup() -> void:
 	brain_client.turn_finished.connect(brain_actions.end_turn)
 	brain_client.core_error.connect(func(message): show_speech("(%s)" % message, 3.0))
 	brain_client.transcript_received.connect(_on_transcript)
-	brain_client.transcript_ignored.connect(func(id):
-		if id == _listen_id:
-			_listen_id = "")
+	brain_client.transcript_ignored.connect(func(id): _listen_ids.erase(id))
 	brain_client.turn_finished.connect(_on_turn_finished)
 	brain_actions.app_command.connect(run_app_command)
 	alarm_clock = PimpolhoAlarmClock.new()
@@ -339,7 +338,9 @@ func _update_listener() -> void:
 	if listener == null or not listener.enabled:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
-	var busy := _talking or _listen_id != "" or (brain_actions != null and brain_actions.is_waiting()) \
+	# Esperar a transcrição NÃO fecha o ouvido: senão, depois de qualquer conversa na
+	# sala, ele ficava uns segundos surdo e perdia o "Pimpolho" que vinha logo depois.
+	var busy := _talking or (brain_actions != null and brain_actions.is_waiting()) \
 		or (voice != null and voice.is_playing_audio()) or DisplayServer.tts_is_speaking()
 	if busy:
 		_quiet_since = now
@@ -352,20 +353,21 @@ func _on_utterance(pcm: PackedByteArray) -> void:
 		brain_client.wake()
 		return
 	var escuta := "conversa" if in_conversation() else "palavra"
-	_listen_id = brain_client.send_audio_message(pcm, PimpolhoVoicePacker.TARGET_RATE, _status(), escuta)
+	var id := brain_client.send_audio_message(pcm, PimpolhoVoicePacker.TARGET_RATE, _status(), escuta)
+	if id != "":
+		_listen_ids.append(id)
 
 func _on_transcript(id: String, text: String) -> void:
 	show_heard(text)
-	if id != "" and id == _listen_id:
+	if id != "" and id in _listen_ids:
 		# Era pra ele: agora sim vira um turno de conversa.
-		_listen_id = ""
+		_listen_ids.erase(id)
 		if voice != null:
 			voice.stop()
 		brain_actions.begin_turn(id)
 
 func _on_turn_finished(id: String) -> void:
-	if id == _listen_id:
-		_listen_id = ""
+	_listen_ids.erase(id)
 	if listener != null and listener.enabled:
 		_conversation_until = Time.get_ticks_msec() / 1000.0 + CONVERSATION_SECONDS
 

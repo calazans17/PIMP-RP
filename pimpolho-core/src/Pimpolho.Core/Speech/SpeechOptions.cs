@@ -18,6 +18,13 @@ public sealed class SpeechOptions
 
     public int MaxSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Modo rápido do Whisper: a "janela" do modelo fica do tamanho do trecho (o padrão
+    /// processa sempre 30 s, mesmo pra um "Pimpolho, que horas são?" de 2 s) e sem
+    /// tentar de novo com outra temperatura. Se entender pior, Speech__Fast=false.
+    /// </summary>
+    public bool Fast { get; set; } = true;
+
     /// <summary>Voz do Pimpolho gerada no servidor (Piper). Sem o Piper instalado, o app usa a voz do celular.</summary>
     public bool Voice { get; set; } = true;
     public string VoiceCommand { get; set; } = "/opt/piper/piper";

@@ -22,6 +22,7 @@ public sealed class WhisperSpeechToText(SpeechOptions options, string modelDir, 
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
     private WhisperFactory? _factory;
+    private readonly Dictionary<int, WhisperProcessor> _processors = [];
     private volatile string _status = options.Enabled ? "baixando modelo" : "desligado";
 
     public string Status => _status;
@@ -69,14 +70,23 @@ public sealed class WhisperSpeechToText(SpeechOptions options, string modelDir, 
     public async Task<string> TranscribeAsync(float[] samples16kMono, CancellationToken ct)
     {
         var factory = _factory ?? throw new InvalidOperationException("Voz ainda não está pronta: " + _status);
+        var context = options.Fast ? AudioContextFor(samples16kMono.Length / 16000.0) : FullContext;
         await _lock.WaitAsync(ct);
         try
         {
-            await using var processor = factory.CreateBuilder()
-                .WithLanguage(options.Language)
-                .WithPrompt("Pimpolho.")  // ajuda o Whisper a escrever o nome dele certo
-                .WithThreads(Math.Max(1, Environment.ProcessorCount - 1))
-                .Build();
+            // Montar o processador aloca memória do modelo: um por tamanho de janela, reaproveitado.
+            if (!_processors.TryGetValue(context, out var processor))
+            {
+                var builder = factory.CreateBuilder()
+                    .WithLanguage(options.Language)
+                    .WithPrompt("Pimpolho.")  // ajuda o Whisper a escrever o nome dele certo
+                    .WithThreads(Math.Max(1, Environment.ProcessorCount - 1));
+                if (options.Fast)
+                    builder = builder.WithAudioContextSize(context).WithNoContext().WithSingleSegment()
+                        .WithTemperatureInc(0f);
+                processor = builder.Build();
+                _processors[context] = processor;
+            }
             var parts = new List<string>();
             await foreach (var segment in processor.ProcessAsync(samples16kMono, ct))
                 parts.Add(segment.Text.Trim());
@@ -88,6 +98,21 @@ public sealed class WhisperSpeechToText(SpeechOptions options, string modelDir, 
         }
     }
 
+    /// <summary>Janela inteira do Whisper (30 s = 1500 posições, 50 por segundo).</summary>
+    public const int FullContext = 1500;
+
+    /// <summary>
+    /// Janela do tamanho do trecho, com folga de ~1 s e em degraus (cada degrau é um
+    /// processador guardado): 2 s de fala usam 256 em vez de 1500, ~6x menos conta.
+    /// </summary>
+    public static int AudioContextFor(double seconds)
+    {
+        var needed = (int)Math.Ceiling((seconds + 1.0) * 50);
+        foreach (var step in new[] { 256, 512, 768, 1024 })
+            if (needed <= step) return step;
+        return FullContext;
+    }
+
     /// <summary>Whisper às vezes devolve marcações tipo [música] ou (silêncio) em áudio vazio.</summary>
     public static string Clean(string text)
     {
@@ -95,7 +120,11 @@ public sealed class WhisperSpeechToText(SpeechOptions options, string modelDir, 
         return System.Text.RegularExpressions.Regex.Replace(cleaned, @"\s+", " ").Trim();
     }
 
-    public void Dispose() => _factory?.Dispose();
+    public void Dispose()
+    {
+        foreach (var processor in _processors.Values) processor.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        _factory?.Dispose();
+    }
 }
 
 /// <summary>Prepara o Whisper em segundo plano pra o Core subir na hora.</summary>

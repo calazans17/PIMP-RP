@@ -29,4 +29,25 @@ public class WakeWordTests
 
     [Fact]
     public void Frase_normal_nao_e_barulho() => Assert.False(WakeWord.IsNoise("Pimpolho, acende a luz"));
+
+    [Theory]
+    [InlineData("Pimpolho?")]
+    [InlineData("Ei, Pimpolho!")]
+    [InlineData("Oi Pim polho.")]
+    public void So_chamou_pelo_nome(string text) => Assert.True(WakeWord.OnlyName(text));
+
+    [Theory]
+    [InlineData("Pimpolho, que horas são?")]
+    [InlineData("oi")]
+    [InlineData("")]
+    public void Chamou_e_pediu_algo_ou_nem_chamou(string text) => Assert.False(WakeWord.OnlyName(text));
+
+    [Theory]
+    [InlineData(2.0, 256)]
+    [InlineData(4.0, 256)]
+    [InlineData(6.0, 512)]
+    [InlineData(14.0, 768)]
+    [InlineData(25.0, 1500)]
+    public void Janela_do_whisper_do_tamanho_da_fala(double seconds, int context) =>
+        Assert.Equal(context, WhisperSpeechToText.AudioContextFor(seconds));
 }

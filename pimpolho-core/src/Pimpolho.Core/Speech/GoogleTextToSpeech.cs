@@ -85,6 +85,28 @@ public static class Wav
     public static bool IsWav(byte[] b) =>
         b.Length >= 44 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F';
 
+    /// <summary>Lê um WAV PCM 16 bits: (amostras, taxa, canais). Usado no --testar-ouvido.</summary>
+    public static (byte[] Pcm, int Rate, int Channels) ToPcm16(byte[] wav)
+    {
+        int rate = 0, channels = 1;
+        for (var pos = 12; pos + 8 <= wav.Length;)
+        {
+            var size = BitConverter.ToInt32(wav, pos + 4);
+            var id = System.Text.Encoding.ASCII.GetString(wav, pos, 4);
+            if (id == "fmt ")
+            {
+                channels = BitConverter.ToInt16(wav, pos + 10);
+                rate = BitConverter.ToInt32(wav, pos + 12);
+            }
+            else if (id == "data")
+            {
+                return (wav[(pos + 8)..Math.Min(wav.Length, pos + 8 + size)], rate, channels);
+            }
+            pos += 8 + size + (size & 1);
+        }
+        return ([], rate, channels);
+    }
+
     public static byte[] FromPcm16(byte[] pcm, int rate, int channels = 1)
     {
         using var ms = new MemoryStream();
