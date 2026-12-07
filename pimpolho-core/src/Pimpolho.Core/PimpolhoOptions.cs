@@ -54,4 +54,24 @@ public sealed class PimpolhoOptions
 
     /// <summary>Fuso do dono, pra data e hora que o Pimpolho vê.</summary>
     public string TimeZone { get; set; } = "America/Sao_Paulo";
+
+    /// <summary>
+    /// Pensamento estendido no papo. Desligado = responde bem mais rápido (conversa não precisa
+    /// "pensar"); as rotinas e o agente de código continuam pensando à vontade.
+    /// </summary>
+    public bool SubscriptionThinking { get; set; } = false;
+
+    /// <summary>
+    /// E-mail pelo conector do Gmail do claude.ai. Precisa do Claude Code logado com /login no
+    /// servidor (o token do setup-token não carrega conectores). Liga com Pimpolho__Email=true.
+    /// </summary>
+    public bool Email { get; set; } = false;
+
+    /// <summary>Ferramentas do conector que a conversa pode usar sozinha (ler e rascunhar). Confira os nomes com /mcp.</summary>
+    public string EmailReadTools { get; set; } =
+        "mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread,mcp__claude_ai_Gmail__get_message," +
+        "mcp__claude_ai_Gmail__list_labels,mcp__claude_ai_Gmail__list_drafts,mcp__claude_ai_Gmail__create_draft";
+
+    /// <summary>A ferramenta de envio: a conversa nunca tem; só o envio confirmado na tela.</summary>
+    public string EmailSendTool { get; set; } = "mcp__claude_ai_Gmail__send_message";
 }

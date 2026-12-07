@@ -21,7 +21,8 @@ public class SubscriptionBrainTests : IDisposable
         public List<string> Messages { get; } = [];
         public bool KillAfterNext { get; set; }
 
-        public IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir)
+        public IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir,
+            IReadOnlyDictionary<string, string>? env = null)
         {
             Starts.Add([command, .. args]);
             return new Proc(this);

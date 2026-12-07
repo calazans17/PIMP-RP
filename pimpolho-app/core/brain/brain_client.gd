@@ -71,7 +71,7 @@ func drop_pending() -> void:
 func connect_to_core() -> void:
 	_socket = WebSocketPeer.new()
 	_socket.set("handshake_timeout", HANDSHAKE_TIMEOUT)
-	_socket.inbound_buffer_size = 1 << 20
+	_socket.inbound_buffer_size = 8 << 20  # fala com áudio (WAV em base64)
 	_socket.outbound_buffer_size = 4 << 20  # áudio de até 30 s
 	var err := _socket.connect_to_url(url)
 	if err != OK:

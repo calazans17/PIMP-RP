@@ -60,18 +60,35 @@ Digite essa linha no chat do app. Pronto: o app passa a falar com o seu servidor
 Com ele, "Pimpolho, melhora tal coisa em você" vira um pull request no PIMP-RP pra você
 revisar, e "cria um site pra X" vira um repositório privado novo. Nada entra no main sem você.
 
-## E-mail (Gmail)
+## E-mail (pelo próprio Claude, com o conector do Gmail)
 
-1. Ligue a verificação em duas etapas: <https://myaccount.google.com/signinoptions/twosv>.
-2. Crie uma senha de app: <https://myaccount.google.com/apppasswords> (nome: Pimpolho).
-   São 16 letras; ela só serve pro e-mail e dá pra apagar quando quiser.
-3. O instalador pede o e-mail e essa senha. Se já instalou, ponha no `.env`:
-   `Email__Address=voce@gmail.com` e `Email__AppPassword=abcdefghijklmnop`, depois
-   `sudo docker compose up -d`.
+O Pimpolho usa o conector do Gmail que você liga no claude.ai. Nenhuma senha
+do Google fica no servidor. Pra isso o Claude Code do servidor precisa estar
+logado com a sua conta (o token do `setup-token` não carrega conectores):
 
-Aí: "tem algo importante no meu e-mail?", "o fulano respondeu?", "manda um e-mail pra ana@x.com
-dizendo que confirmo a reunião" (ele mostra o e-mail inteiro e você confirma antes de sair) e
-rotinas tipo "todo dia às 8h me resume os e-mails da noite".
+1. No claude.ai: **Configurações → Conectores → Gmail → Conectar** (se ainda não estiver).
+2. Na VM, tire o token e ligue o e-mail:
+   ```
+   cd ~/PIMP-RP/deploy/oracle
+   sed -i '/^CLAUDE_CODE_OAUTH_TOKEN=/d' .env
+   echo "Pimpolho__Email=true" >> .env
+   sudo docker compose up -d
+   ```
+3. Faça o login uma vez, dentro do container:
+   ```
+   sudo docker compose exec -it core claude
+   ```
+   Digite `/login`, escolha a conta da assinatura (Claude Pro/Max), abra o link no
+   navegador e cole o código de volta. Depois `/mcp` mostra o Gmail na lista; confira
+   os nomes das ferramentas (devem começar com `mcp__claude_ai_Gmail__`). Saia com `/exit`.
+   O login fica guardado no volume e sobrevive a atualizações.
+4. `sudo docker compose restart core` e pronto.
+
+Aí: "tem algo importante no meu e-mail?", "o fulano respondeu?", "manda um e-mail pra
+ana@x.com dizendo que confirmo a reunião" e rotinas tipo "todo dia às 8h me resume os
+e-mails da noite". Ler é livre; **enviar só depois de você confirmar o e-mail inteiro
+na tela** (a conversa nem tem a ferramenta de envio). Se os nomes das ferramentas forem
+outros, ajuste `Pimpolho__EmailReadTools` e `Pimpolho__EmailSendTool` no `.env`.
 
 ## Dia a dia
 

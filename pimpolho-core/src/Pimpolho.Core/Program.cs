@@ -33,13 +33,12 @@ builder.Services.AddSingleton<SessionHub>();
 // Avisos (resultado de rotinas e projetos): vão pro app se ele estiver aberto, senão esperam ele conectar.
 builder.Services.AddSingleton(sp => new NoticeBoard(Path.Combine(options.DataDir, "avisos"),
     sp.GetRequiredService<SessionHub>(), sp.GetRequiredService<ILogger<NoticeBoard>>()));
-// E-mail (Gmail com senha de app): Email__Address e Email__AppPassword.
-var emailOptions = builder.Configuration.GetSection("Email").Get<Pimpolho.Core.Email.EmailOptions>()
-    ?? new Pimpolho.Core.Email.EmailOptions();
-Pimpolho.Core.Email.IMailbox? mailbox = emailOptions.Enabled ? new Pimpolho.Core.Email.ImapMailbox(emailOptions) : null;
-if (mailbox is not null) builder.Services.AddSingleton(mailbox);
+// E-mail pelo conector do Gmail do claude.ai (Pimpolho__Email=true + Claude Code logado com /login).
+Pimpolho.Core.Email.IEmailSender? emailSender = null;
+if (options.Email)
+    emailSender = new Pimpolho.Core.Email.ClaudeEmailSender(options, new ProcessRunner());
 // Rotinas (ex: vagas toda manhã) rodam com o Claude Code da assinatura.
-var routineStore = subscriptionToken is not null ? new RoutineStore(Path.Combine(options.DataDir, "rotinas.json")) : null;
+var routineStore = SubscriptionToken.Available(options) ? new RoutineStore(Path.Combine(options.DataDir, "rotinas.json")) : null;
 if (routineStore is not null)
 {
     builder.Services.AddSingleton(routineStore);
@@ -53,15 +52,17 @@ builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
     string.IsNullOrWhiteSpace(speechOptions.ModelDir) ? Path.Combine(options.DataDir, "modelos") : speechOptions.ModelDir,
     sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
 builder.Services.AddHostedService<SpeechWarmup>();
+builder.Services.AddSingleton<ITextToSpeech>(sp => new PiperTextToSpeech(speechOptions, new ProcessRunner(),
+    sp.GetRequiredService<ILogger<PiperTextToSpeech>>()));
 builder.Services.AddHostedService<AgentWorker>();
 var repoNames = agentOptions.Repos.Keys.Concat(agentOptions.GitHubRepos.Keys).Distinct().ToList();
-builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore, mailbox));
+builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore, emailSender));
 builder.Services.AddSingleton(new MemoryStore(Path.Combine(options.DataDir, "memoria.json")));
 builder.Services.AddSingleton<IClaudeProcessFactory, ClaudeProcessFactory>();
 builder.Services.AddSingleton(sp => new SubscriptionMind(
     sp.GetRequiredService<IClaudeProcessFactory>(), sp.GetRequiredService<ToolExecutor>(), options,
     sp.GetRequiredService<MemoryStore>(), repoNames, sp.GetRequiredService<ILoggerFactory>().CreateLogger<SubscriptionMind>(),
-    routineStore, mailbox is not null));
+    routineStore, options.Email));
 builder.Services.AddSingleton<ToolExecutor>();
 builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
@@ -69,21 +70,23 @@ builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, opt
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 
-app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt) => Results.Ok(new
+app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt,
+    ITextToSpeech tts) => Results.Ok(new
 {
     ok = true,
     version = CoreInfo.Version,
     brain = brain.Name,
     stt = stt.Status,
     agent = agent.Enabled,
-    email = mailbox is not null,
+    email = options.Email,
+    voz = tts.Ready,
     sessions = hub.Count,
     spent_today_usd = spend.SpentToday,
     daily_budget_usd = spend.DailyBudget,
 }));
 
 app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub, ISpeechToText stt,
-    SpeechOptions speech, NoticeBoard notices, ILoggerFactory loggers) =>
+    SpeechOptions speech, NoticeBoard notices, ITextToSpeech tts, ILoggerFactory loggers) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -91,7 +94,7 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
         return;
     }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech);
+    var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech, tts);
     var id = hub.Add(session);
     try
     {
@@ -114,7 +117,10 @@ app.Logger.LogInformation("Pimpolho Core {Version} — cérebro: {Brain}",
     CoreInfo.Version, app.Services.GetRequiredService<IBrainFactory>().Name);
 if (subscriptionToken is not null)
     app.Logger.LogInformation("Token da assinatura: {Token}", subscriptionToken);
-app.Logger.LogInformation("E-mail: {Email}", mailbox is null ? "desligado (sem Email__Address/Email__AppPassword)" : emailOptions.Address);
+app.Logger.LogInformation("E-mail (conector do Gmail): {Email}", options.Email ? "ligado" : "desligado");
+if (options.Email && subscriptionToken is not null)
+    app.Logger.LogWarning("Pimpolho__Email=true, mas o CLAUDE_CODE_OAUTH_TOKEN está definido: com ele o Claude Code " +
+        "não carrega os conectores do claude.ai. Tire o token e faça /login no servidor (ver deploy/oracle/LEIAME.md).");
 
 app.Run();
 
@@ -143,9 +149,9 @@ public static class BrainSelection
             sp.GetRequiredService<ILoggerFactory>());
     }
 
-    /// <summary>Token de `claude setup-token` (assinatura Pro/Max).</summary>
+    /// <summary>Token de `claude setup-token` ou Claude Code logado com /login (assinatura Pro/Max).</summary>
     private static bool HasSubscriptionToken() =>
-        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN"));
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")) || SubscriptionToken.LoggedIn();
 
     /// <summary>Chave em variável de ambiente, ou um login feito com `ant auth login`.</summary>
     private static bool HasApiCredentials()
@@ -181,6 +187,15 @@ public static class SubscriptionToken
     /// O token só tem letras, números, '-' e '_' (sk-ant-oat01-...). Fica só com isso, a partir do
     /// "sk-ant-": some espaço, quebra de linha, aspas e borda de caixa (│) que vieram junto na cópia.
     /// </summary>
+    /// <summary>Claude Code logado com /login (credenciais em ~/.claude): é o jeito que carrega os conectores.</summary>
+    public static bool LoggedIn() =>
+        File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", ".credentials.json"));
+
+    /// <summary>Dá pra usar a assinatura (token, login ou cérebro "assinatura" configurado)?</summary>
+    public static bool Available(PimpolhoOptions options) =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN")) || LoggedIn()
+        || options.Brain.Equals("assinatura", StringComparison.OrdinalIgnoreCase);
+
     public static string Clean(string raw)
     {
         var kept = new string(raw.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray());

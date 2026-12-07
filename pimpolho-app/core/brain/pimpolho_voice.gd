@@ -16,11 +16,24 @@ const CONFIG_PATH := "user://core.cfg"
 
 var enabled := true
 var voice_id := ""
+## Efeito robótico na voz que vem do Core (/voz robo on|off).
+var robot := true
+
+const ROBOT_BUS := "Robo"
+
+var _player: AudioStreamPlayer
+## A próxima fala já veio com áudio do Core: não usa a voz do celular.
+var _skip_next_tts := false
 
 func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CONFIG_PATH) == OK:
 		enabled = cfg.get_value("voice", "enabled", true)
+		robot = cfg.get_value("voice", "robot", true)
+	_ensure_robot_bus()
+	_player = AudioStreamPlayer.new()
+	_player.bus = ROBOT_BUS if robot else "Master"
+	add_child(_player)
 	voice_id = pick_voice()
 	if voice_id == "":
 		print("🔈 Sem voz de TTS disponível — o Pimpolho fala só pelo balão.")
@@ -48,13 +61,102 @@ func can_speak() -> bool:
 	return enabled and voice_id != ""
 
 func speak(text: String) -> void:
+	if _skip_next_tts:
+		_skip_next_tts = false
+		return
 	if not can_speak() or text.strip_edges() == "":
 		return
 	DisplayServer.tts_speak(text, voice_id, volume, pitch, rate, 0, true)
 
+## Toca a fala que o Core gerou (Piper), passando pelo bus "Robo".
+func play_wav(wav: PackedByteArray) -> void:
+	var stream := wav_from_bytes(wav)
+	if stream == null:
+		return
+	_skip_next_tts = true
+	if not enabled:
+		return
+	stop()
+	_player.stream = stream
+	_player.play()
+
+func is_playing_audio() -> bool:
+	return _player != null and _player.playing
+
 func stop() -> void:
+	if _player != null:
+		_player.stop()
 	if voice_id != "":
 		DisplayServer.tts_stop()
+
+func set_robot(value: bool) -> void:
+	robot = value
+	if _player != null:
+		_player.bus = ROBOT_BUS if robot else "Master"
+	var cfg := ConfigFile.new()
+	cfg.load(CONFIG_PATH)
+	cfg.set_value("voice", "robot", robot)
+	cfg.save(CONFIG_PATH)
+
+## WAV PCM 16 bits (o que o Piper gera) -> AudioStreamWAV. Null se não entender.
+static func wav_from_bytes(bytes: PackedByteArray) -> AudioStreamWAV:
+	if bytes.size() < 44 or bytes.slice(0, 4).get_string_from_ascii() != "RIFF" \
+			or bytes.slice(8, 12).get_string_from_ascii() != "WAVE":
+		return null
+	var channels := 1
+	var rate := 22050
+	var bits := 16
+	var pos := 12
+	while pos + 8 <= bytes.size():
+		var id := bytes.slice(pos, pos + 4).get_string_from_ascii()
+		var size := bytes.decode_u32(pos + 4)
+		var body := pos + 8
+		if id == "fmt ":
+			if bytes.decode_u16(body) != 1:
+				return null  # só PCM
+			channels = bytes.decode_u16(body + 2)
+			rate = bytes.decode_u32(body + 4)
+			bits = bytes.decode_u16(body + 14)
+		elif id == "data":
+			if bits != 16:
+				return null
+			var stream := AudioStreamWAV.new()
+			stream.format = AudioStreamWAV.FORMAT_16_BITS
+			stream.mix_rate = rate
+			stream.stereo = channels == 2
+			stream.data = bytes.slice(body, mini(body + size, bytes.size()))
+			return stream
+		pos = body + size + (size % 2)
+	return null
+
+## Bus "Robo": voz de robozinho em cima da fala do Core. Tom um pouco mais
+## agudo, eco metálico curto (chorus) e um leve "lo-fi" digital.
+static func _ensure_robot_bus() -> void:
+	if AudioServer.get_bus_index(ROBOT_BUS) != -1:
+		return
+	AudioServer.add_bus()
+	var index := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(index, ROBOT_BUS)
+	AudioServer.set_bus_send(index, "Master")
+	var shift := AudioEffectPitchShift.new()
+	shift.pitch_scale = 1.12
+	AudioServer.add_bus_effect(index, shift)
+	var chorus := AudioEffectChorus.new()
+	chorus.voice_count = 2
+	chorus.dry = 0.7
+	chorus.wet = 0.6
+	chorus.set_voice_delay_ms(0, 6.0)
+	chorus.set_voice_rate_hz(0, 15.0)
+	chorus.set_voice_depth_ms(0, 1.5)
+	chorus.set_voice_delay_ms(1, 11.0)
+	chorus.set_voice_rate_hz(1, 20.0)
+	chorus.set_voice_depth_ms(1, 1.0)
+	AudioServer.add_bus_effect(index, chorus)
+	var lofi := AudioEffectDistortion.new()
+	lofi.mode = AudioEffectDistortion.MODE_LOFI
+	lofi.drive = 0.15
+	lofi.post_gain = -2.0
+	AudioServer.add_bus_effect(index, lofi)
 
 func set_enabled(value: bool) -> void:
 	enabled = value

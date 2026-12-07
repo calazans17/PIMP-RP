@@ -10,6 +10,9 @@ class_name PimpolhoBrainActions
 ## (ação fazer_acao "acordar").
 
 signal speech(text: String, seconds: float)
+## Áudio da fala gerado no Core (WAV). Sai ANTES do speech, pra Voice tocar
+## ele em vez da voz do celular.
+signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
 
 const EMOTIONS := {
@@ -54,6 +57,9 @@ func end_turn(message_id: String) -> void:
 func apply(name: String, args: Dictionary) -> bool:
 	match name:
 		"falar":
+			var audio := str(args.get("audio", ""))
+			if audio != "":
+				voice_audio.emit(Marshalls.base64_to_raw(audio))
 			_say(str(args.get("texto", "")))
 			return true
 		"mostrar_emocao":

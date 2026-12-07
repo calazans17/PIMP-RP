@@ -16,7 +16,7 @@ namespace Pimpolho.Core.Sessions;
 /// </summary>
 public sealed class BrainSession(
     WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
-    ISpeechToText? stt = null, SpeechOptions? speech = null) : IActionSink
+    ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null) : IActionSink
 {
     /// <summary>30 s de voz a 16 kHz em base64 cabem com folga.</summary>
     public const int MaxMessageBytes = 4 * 1024 * 1024;
@@ -167,12 +167,27 @@ public sealed class BrainSession(
         }
     }
 
-    public Task SendActionAsync(string name, JsonObject args, CancellationToken ct) =>
-        SendAsync(OutboundMessage.Action(_currentReplyTo, name, args), ct);
+    public async Task SendActionAsync(string name, JsonObject args, CancellationToken ct) =>
+        await SendAsync(OutboundMessage.Action(_currentReplyTo, name, await WithVoiceAsync(name, args, ct)), ct);
 
     /// <summary>Ação que não responde a nenhuma mensagem (ex: aviso do agente de código).</summary>
-    public Task SendSpontaneousActionAsync(string name, JsonObject args, CancellationToken ct) =>
-        _authenticated ? SendAsync(OutboundMessage.Action(null, name, args), ct) : Task.CompletedTask;
+    public async Task SendSpontaneousActionAsync(string name, JsonObject args, CancellationToken ct)
+    {
+        if (_authenticated)
+            await SendAsync(OutboundMessage.Action(null, name, await WithVoiceAsync(name, args, ct)), ct);
+    }
+
+    /// <summary>"falar" leva junto o áudio da voz do Pimpolho (WAV em base64), quando o servidor tem o Piper.</summary>
+    private async Task<JsonObject> WithVoiceAsync(string name, JsonObject args, CancellationToken ct)
+    {
+        if (name != "falar" || tts is not { Ready: true } || args["texto"]?.ToString() is not { Length: > 0 } text)
+            return args;
+        var wav = await tts.SynthesizeAsync(text, ct);
+        if (wav is null) return args;
+        var withAudio = (JsonObject)args.DeepClone();
+        withAudio["audio"] = Convert.ToBase64String(wav);
+        return withAudio;
+    }
 
     public async Task<bool> RequestConfirmationAsync(string title, string summary, CancellationToken ct)
     {

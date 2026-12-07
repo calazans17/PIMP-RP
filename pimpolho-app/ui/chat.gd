@@ -70,6 +70,7 @@ func setup() -> void:
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
 	if voice != null:
+		brain_actions.voice_audio.connect(voice.play_wav)
 		brain_actions.speech.connect(func(text, _s): voice.speak(text))
 	if voice_recorder != null:
 		voice_recorder.recording_finished.connect(_on_recording_finished)
@@ -254,6 +255,10 @@ func _run_command(text: String) -> void:
 		"/voz":
 			if voice == null:
 				return
+			if parts.size() > 1 and parts[1] == "robo":
+				voice.set_robot(parts.size() < 3 or parts[2] != "off")
+				show_speech("Efeito robô %s." % ("ligado" if voice.robot else "desligado"), 2.5)
+				return
 			voice.set_enabled(parts.size() < 2 or parts[1] != "off")
 			show_speech("Voz %s." % ("ligada" if voice.enabled else "desligada (só balão)"), 2.5)
 		"/debug":
@@ -261,7 +266,7 @@ func _run_command(text: String) -> void:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/reset\n/debug")
 
 func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):

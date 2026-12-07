@@ -17,4 +17,11 @@ public sealed class SpeechOptions
     public string ModelDir { get; set; } = "";
 
     public int MaxSeconds { get; set; } = 30;
+
+    /// <summary>Voz do Pimpolho gerada no servidor (Piper). Sem o Piper instalado, o app usa a voz do celular.</summary>
+    public bool Voice { get; set; } = true;
+    public string VoiceCommand { get; set; } = "/opt/piper/piper";
+    public string VoiceModel { get; set; } = "/opt/piper/voz.onnx";
+    /// <summary>Menor = fala mais rápido (1.0 é o normal do modelo).</summary>
+    public double VoiceLengthScale { get; set; } = 0.9;
 }

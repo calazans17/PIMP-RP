@@ -190,11 +190,17 @@ stream-json`), então ele lembra da conversa sem reler tudo e responde em uns
   (`{DataDir}/rotinas.json`, até 10). Na hora ele pesquisa sozinho; o resultado
   aparece no app (falado + painel) ou fica guardado até você abrir.
 
-- **E-mail** (Gmail com senha de app, seção `Email`: `Address`, `AppPassword`):
-  lê a caixa de entrada sem marcar como lido (busca do Gmail, ex: `is:unread
-  newer_than:1d`) e resume; envia só quando você pede, e só depois de você
-  confirmar o e-mail inteiro na tela. O conteúdo dos e-mails é tratado como
-  dado, nunca como ordem. Passo a passo em `deploy/oracle/LEIAME.md`.
+- **E-mail** pelo conector do Gmail do claude.ai (`Email` = true): a conversa
+  lê e resume (só ferramentas de leitura e rascunho); enviar sai só depois de
+  você confirmar o e-mail inteiro na tela, num Claude Code separado que só tem a
+  ferramenta de envio. Precisa do Claude Code logado com `/login` no servidor
+  (não funciona com o token do setup-token nem no Render, que perde o disco).
+  Passo a passo em `deploy/oracle/LEIAME.md`.
+- **Velocidade**: a conversa roda sem pensamento estendido (`SubscriptionThinking`
+  = false) e o log mostra quanto cada resposta levou. Rotinas e agente pensam normal.
+- **Voz**: com o Piper na imagem Docker, cada fala vai com o áudio (voz pt-BR) e o
+  app toca com efeito robótico (`/voz robo off` tira). Sem o Piper (no PC), o app
+  usa a voz do celular. Opções em `Speech`: `Voice`, `VoiceModel`, `VoiceLengthScale`.
 
 Outras opções: `SubscriptionTimeoutSeconds`, `SubscriptionMaxTurns` (depois
 disso começa sessão nova), `SubscriptionIdleMinutes`, `TimeZone`

@@ -33,12 +33,6 @@ if [ ! -f .env ]; then
   read -rsp "CLAUDE_CODE_OAUTH_TOKEN: " CLAUDE_TOKEN </dev/tty; echo
   echo "Cole o token do GitHub (pro Pimpolho mexer em projetos). Enter pra pular."
   read -rsp "GH_TOKEN: " GH </dev/tty; echo
-  echo "Seu Gmail (pro Pimpolho ler e enviar e-mail). Enter pra pular."
-  read -rp "Email: " EMAIL </dev/tty
-  if [ -n "$EMAIL" ]; then
-    echo "Senha de app do Google (myaccount.google.com/apppasswords), não a senha normal."
-    read -rsp "Senha de app: " EMAIL_SENHA </dev/tty; echo
-  fi
   IP="$(curl -fsS https://api.ipify.org || curl -fsS https://ifconfig.me)"
   SENHA="$(openssl rand -hex 16)"
   umask 077
@@ -46,7 +40,6 @@ if [ ! -f .env ]; then
     echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_TOKEN"
     echo "PIMPOLHO__TOKEN=$SENHA"
     [ -n "$GH" ] && echo "GH_TOKEN=$GH"
-    [ -n "$EMAIL" ] && echo "Email__Address=$EMAIL" && echo "Email__AppPassword=${EMAIL_SENHA// /}"
     echo "DOMINIO=${IP//./-}.sslip.io"
   } > .env
 fi

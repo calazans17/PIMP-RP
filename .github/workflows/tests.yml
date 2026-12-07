@@ -61,6 +61,7 @@ jobs:
           docker run -d --name core -p 8080:8080 -e PORT=8080 -e PIMPOLHO__BRAIN=assinatura -e SPEECH__MODEL=tiny pimpolho-core
           for i in $(seq 1 30); do curl -sf localhost:8080/health && break; sleep 2; done
           curl -sf localhost:8080/health | grep -q '"brain":"assinatura"'
+          curl -sf localhost:8080/health | grep -q '"voz":true'
           docker exec core claude --version
           # Voz: baixa o modelo tiny e carrega o Whisper (pega biblioteca nativa faltando na imagem).
           for i in $(seq 1 60); do curl -sf localhost:8080/health | grep -q '"stt":"baixando' || break; sleep 3; done

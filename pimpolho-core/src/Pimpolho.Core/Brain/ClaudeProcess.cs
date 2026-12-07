@@ -20,13 +20,15 @@ public interface IClaudeProcess : IDisposable
 
 public interface IClaudeProcessFactory
 {
-    IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir);
+    IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir,
+        IReadOnlyDictionary<string, string>? env = null);
 }
 
 public sealed class ClaudeProcessFactory(ILoggerFactory loggers) : IClaudeProcessFactory
 {
-    public IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir) =>
-        new ClaudeProcess(command, args, workDir, loggers.CreateLogger<ClaudeProcess>());
+    public IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir,
+        IReadOnlyDictionary<string, string>? env = null) =>
+        new ClaudeProcess(command, args, workDir, loggers.CreateLogger<ClaudeProcess>(), env);
 }
 
 /// <summary>
@@ -42,7 +44,8 @@ public sealed class ClaudeProcess : IClaudeProcess
     private readonly object _gate = new();
     private TaskCompletionSource<JsonObject>? _pending;
 
-    public ClaudeProcess(string command, IReadOnlyList<string> args, string workDir, ILogger logger)
+    public ClaudeProcess(string command, IReadOnlyList<string> args, string workDir, ILogger logger,
+        IReadOnlyDictionary<string, string>? env = null)
     {
         _logger = logger;
         var (file, prefix) = ProcessRunner.Resolve(command);
@@ -59,6 +62,8 @@ public sealed class ClaudeProcess : IClaudeProcess
         };
         foreach (var a in prefix) psi.ArgumentList.Add(a);
         foreach (var a in args) psi.ArgumentList.Add(a);
+        if (env is not null)
+            foreach (var (key, value) in env) psi.Environment[key] = value;
 
         _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         _process.ErrorDataReceived += (_, e) =>
