@@ -15,6 +15,14 @@ on:
       - "pimpolho-app/**"
       - ".github/workflows/android.yml"
 
+# Além do APK, gera o pacote de atualização (.pck) e, no main, publica no
+# branch "atualizacoes" (pimpolho.pck + versao.json): o app se atualiza sozinho
+# sem reinstalar (ver pimpolho-app/boot/atualizador.gd). Mudança nativa
+# (Godot, permissões, plugins): aumente pimpolho-app/nativo.txt -> APK novo.
+
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -74,6 +82,9 @@ jobs:
           sed -i 's/^          //' ~/.config/godot/*.tres
           cat ~/.config/godot/editor_settings-4.tres
 
+      - name: Número da versão (o app compara com o pacote de atualização)
+        run: echo "${{ github.run_number }}" > pimpolho-app/versao.txt
+
       - name: Importar o projeto
         run: timeout 180 ./godot --headless --path pimpolho-app --import || true
 
@@ -87,6 +98,30 @@ jobs:
           timeout 600 ./godot --headless --path pimpolho-app --export-debug "Android" "$PWD/build/pimpolho.apk" 2>&1 | tee export.log
           test -s build/pimpolho.apk
           ls -lh build/pimpolho.apk
+
+      - name: Exportar o pacote de atualização (.pck)
+        run: |
+          timeout 600 ./godot --headless --path pimpolho-app --export-pack "Android" "$PWD/build/pimpolho.pck" 2>&1 | tail -5
+          test -s build/pimpolho.pck
+          ls -lh build/pimpolho.pck
+
+      - name: Publicar a atualização (branch atualizacoes)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir pub
+          cp build/pimpolho.pck pub/
+          cat > pub/versao.json <<EOF
+          {"versao": ${{ github.run_number }}, "nativo": $(cat pimpolho-app/nativo.txt), "sha256": "$(sha256sum build/pimpolho.pck | cut -d' ' -f1)", "commit": "${GITHUB_SHA}", "data": "$(date -u +%FT%TZ)"}
+          EOF
+          sed -i 's/^          //' pub/versao.json
+          cat pub/versao.json
+          cd pub
+          git init -q -b atualizacoes
+          git add .
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" \
+            commit -qm "Atualização ${{ github.run_number }} (${GITHUB_SHA::7})"
+          # Um commit só (force): o branch guarda só a versão atual, sem acumular binários.
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" atualizacoes
 
       - uses: actions/upload-artifact@v4
         with:

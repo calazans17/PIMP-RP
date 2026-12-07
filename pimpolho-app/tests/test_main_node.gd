@@ -597,6 +597,14 @@ func _test_voice() -> void:
 	chat._run_command("/voz on")
 	_check("/voz on liga de novo", voice.enabled)
 
+	# Atualizador (pacote .pck sem reinstalar o APK).
+	var upd = get_node("/root/Atualizador")
+	_check("pacote mais novo e do mesmo nativo serve", upd.pack_fits({"versao": 12, "nativo": 1}, 10, 1))
+	_check("pacote mais velho que o APK não serve", not upd.pack_fits({"versao": 9, "nativo": 1}, 10, 1))
+	_check("pacote de outro nativo não serve (precisa de APK)", not upd.pack_fits({"versao": 12, "nativo": 2}, 10, 1))
+	_check("autoload Atualizador existe e não baixa nada fora do celular",
+		upd != null and not upd.enabled())
+
 	# Fala com áudio do Core (Piper): WAV vira AudioStreamWAV e a voz do celular não repete.
 	var pcm16 := PackedByteArray()
 	pcm16.resize(2205 * 2)

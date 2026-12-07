@@ -16,9 +16,13 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="Pimpolho"
 config/description="Pimpolho — protótipo visual e de voz (Sprint 0 / Fase 1)"
-run/main_scene="res://world/room.tscn"
+run/main_scene="res://boot/boot.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://pimpolho/sprites/expressions/pimpolho_normal.png"
+
+[autoload]
+
+Atualizador="*res://boot/atualizador.gd"
 
 [audio]
 

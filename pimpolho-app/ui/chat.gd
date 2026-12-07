@@ -76,6 +76,13 @@ func setup() -> void:
 	if voice_recorder != null:
 		voice_recorder.recording_finished.connect(_on_recording_finished)
 	_on_connection_changed(brain_client.is_connected_to_core(), brain_client.brain_name)
+	var updater := get_node_or_null("/root/Atualizador")
+	if updater != null:
+		updater.update_ready.connect(func(_v):
+			show_speech("Baixei uma versão nova de mim! Fecha e abre o app pra eu me atualizar.", 6.0))
+		updater.apk_needed.connect(func(v):
+			show_panel("Atualização %d" % v, "Essa versão precisa de um APK novo (mudou algo nativo).\n" +
+				"Baixe em github.com/calazans17/PIMP-RP/actions > APK Android > pimpolho-apk."))
 
 func focus_input() -> void:
 	_input.grab_focus()
@@ -262,12 +269,17 @@ func _run_command(text: String) -> void:
 				return
 			voice.set_enabled(parts.size() < 2 or parts[1] != "off")
 			show_speech("Voz %s." % ("ligada" if voice.enabled else "desligada (só balão)"), 2.5)
+		"/versao":
+			var updater := get_node_or_null("/root/Atualizador")
+			show_panel("Versão", updater.describe() if updater != null else "sem atualizador")
+			if updater != null:
+				updater.check_now()
 		"/debug":
 			if hud != null:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/reset\n/debug")
 
 func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):
