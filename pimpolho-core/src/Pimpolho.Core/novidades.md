@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Modo ouvinte: fico escutando e respondo quando você me chama ("Pimpolho, ...") e para de falar; depois dá pra continuar a conversa uns 20 segundos sem repetir meu nome. Liga e desliga pelo botão Ouvir, por /ouvir ou me pedindo. E dá pra me pedir pra me atualizar.
 - 07/12/2026 — Animações novas: durmo de verdade na cama (cobertor, luz baixa, Zzz, me mexo no sono e acordo espreguiçando) e brinco com o bichinho laranja (pulinhos, bote e pirueta com estrelinhas).
 - 07/12/2026 — Botão "Atualizar" na tela e app que se atualiza sozinho (sem instalar APK de novo). Voz mais rápida e falas tocando na ordem. Agora eu sei minha versão.
 - 07/12/2026 — Resposta aparece na hora e a voz vem logo depois. Não troco mais de voz no meio da conversa. Não fico pensando pra sempre se a conexão cair.

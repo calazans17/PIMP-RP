@@ -10,7 +10,7 @@ seção 3).
 | --- | --- | --- |
 | `hello` | `token`, `client` | Logo que conecta. Obrigatório se o Core tiver `Token` configurado. |
 | `user_message` | `id`, `text`, `status` | O usuário escreveu pro Pimpolho. |
-| `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status` | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). |
+| `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status`, `escuta` (opcional) | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). `escuta`: `palavra` (modo ouvinte: só vale se tiver o nome "Pimpolho") ou `conversa` (modo ouvinte logo depois de ele responder: só barulho é ignorado). |
 | `confirm` | `request_id`, `approved` | Resposta a um `confirm_request`. |
 | `reset` | — | Esquece a conversa (`/reset` no chat). |
 
@@ -27,7 +27,7 @@ seção 3).
 | type | Campos | Significado |
 | --- | --- | --- |
 | `welcome` | `brain`, `version`, `stt` | Conectou. `brain` é `claude` ou `offline`; `stt` é o status da voz (`pronto`, `baixando modelo`, `desligado`, `erro: ...`). |
-| `transcript` | `reply_to`, `text` | O que o Core entendeu de um `audio_message` (vazio = não entendeu). Depois vem a resposta normal. |
+| `transcript` | `reply_to`, `text`, `ignorado` (opcional) | O que o Core entendeu de um `audio_message` (vazio = não entendeu). Depois vem a resposta normal. Com `ignorado: true` (modo ouvinte, não era pro Pimpolho) não vem resposta, só o `done`. |
 | `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). Sem `reply_to` = o Core falando por conta própria (ex: aviso do agente de código). |
 | `confirm_request` | `reply_to`, `request_id`, `title`, `summary` | Ação AMARELA: mostre e pergunte. Sem resposta em 30 s, conta como "não". |
 | `done` | `reply_to` | Acabou a resposta àquela mensagem. |
@@ -38,6 +38,7 @@ seção 3).
 | name | args | Nível | No Godot |
 | --- | --- | --- | --- |
 | `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
+| `comando_app` | `comando`: `ouvir_ligar`, `ouvir_desligar` ou `atualizar` | VERDE | Liga/desliga o modo ouvinte ou procura versão nova do app e reabre. |
 | `voz_audio` | `texto`, `audio` (WAV base64, opcional) | — | Não é ferramenta: o Core manda logo depois de um `falar` com `voz: "servidor"`, com a voz gerada pelo Piper. Sem `audio`, fica só o balão |
 | `mostrar_emocao` | `emocao`, `segundos?` (1–30) | VERDE | Expressão temporária |
 | `ir_ate` | `lugar`: cama, brinquedo, centro, esquerda, direita | VERDE | Anda até lá |

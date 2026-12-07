@@ -16,6 +16,8 @@ signal voice_expected
 ## Áudio da fala gerado no Core (WAV).
 signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
+## Comando pro app: ouvir_ligar, ouvir_desligar, atualizar.
+signal app_command(command: String)
 
 const EMOTIONS := {
 	"normal": PimpolhoEmotion.Emotion.NORMAL,
@@ -103,6 +105,12 @@ func apply(name: String, args: Dictionary) -> bool:
 			return life_controller.command_go_to(str(args.get("lugar", "")))
 		"fazer_acao":
 			return life_controller.command_action(str(args.get("acao", "")))
+		"comando_app":
+			var command := str(args.get("comando", ""))
+			if command not in ["ouvir_ligar", "ouvir_desligar", "atualizar"]:
+				return false
+			app_command.emit(command)
+			return true
 		"mostrar_painel":
 			panel.emit(str(args.get("titulo", "")), str(args.get("texto", "")))
 			return true

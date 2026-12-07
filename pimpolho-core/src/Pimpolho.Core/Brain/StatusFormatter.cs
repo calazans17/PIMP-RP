@@ -26,6 +26,7 @@ public static class StatusFormatter
             Append(sb, "ultima_acao", s.Action);
             Append(sb, "objeto", s.Target);
             if (s.App is > 0) sb.Append(" versao_app=").Append(s.App);
+            if (s.Ouvinte is not null) sb.Append(" modo_ouvinte=").Append(s.Ouvinte == true ? "ligado" : "desligado");
             sb.Append("</status>\n");
         }
         sb.Append("<usuario>").Append(turn.Text.Trim()).Append("</usuario>");

@@ -74,6 +74,7 @@ public sealed class WhisperSpeechToText(SpeechOptions options, string modelDir, 
         {
             await using var processor = factory.CreateBuilder()
                 .WithLanguage(options.Language)
+                .WithPrompt("Pimpolho.")  // ajuda o Whisper a escrever o nome dele certo
                 .WithThreads(Math.Max(1, Environment.ProcessorCount - 1))
                 .Build();
             var parts = new List<string>();

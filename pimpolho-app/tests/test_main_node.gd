@@ -97,6 +97,9 @@ func _ready() -> void:
 	print("\n=== 11. Voz: empacotar áudio, transcrição, TTS ===")
 	_test_voice()
 
+	print("\n=== 12. Modo ouvinte ===")
+	_test_listener()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -662,3 +665,57 @@ func _test_voice() -> void:
 	_check("/voz robo off tira o efeito", not voice.robot and voice._player.bus == "Master")
 	chat._run_command("/voz robo on")
 	_check("/voz robo on põe de volta", voice.robot and voice._player.bus == "Robo")
+
+# ---------------------------------------------------------------------------
+# 12. Modo ouvinte: detector de fala, "Pimpolho" decidido pelo Core, comandos
+# ---------------------------------------------------------------------------
+func _tone(seconds: float, amplitude: float, rate := 16000.0) -> PackedVector2Array:
+	var frames := PackedVector2Array()
+	for i in int(seconds * rate):
+		var v := amplitude * sin(TAU * 220.0 * i / rate)
+		frames.append(Vector2(v, v))
+	return frames
+
+func _test_listener() -> void:
+	var listener := PimpolhoListener.new()
+	add_child(listener)
+	var got := []
+	listener.utterance.connect(func(pcm): got.append(pcm))
+	listener.feed(_tone(0.5, 0.001), 16000.0)
+	listener.feed(_tone(0.8, 0.3), 16000.0)
+	listener.feed(_tone(0.5, 0.001), 16000.0)
+	_check("ouvinte: ainda falando (pausa curta) não manda nada", got.is_empty() and listener.is_speaking())
+	listener.feed(_tone(0.7, 0.001), 16000.0)
+	_check("ouvinte: parou de falar -> manda um trecho", got.size() == 1)
+	var seconds: float = got[0].size() / 2.0 / 16000.0 if got.size() == 1 else 0.0
+	_check("ouvinte: trecho tem a fala inteira (+ um pouco de antes e o silêncio)", seconds > 1.5 and seconds < 2.6)
+
+	listener.feed(_tone(0.1, 0.4), 16000.0)  # estalo
+	listener.feed(_tone(1.5, 0.001), 16000.0)
+	_check("ouvinte: estalo curto não vira fala", got.size() == 1)
+
+	listener.feed(_tone(0.3, 0.3), 16000.0)
+	listener.paused = true  # ele começou a falar: descarta o que estava ouvindo
+	_check("ouvinte: pausado limpa o que estava ouvindo", not listener.is_speaking())
+	listener.queue_free()
+
+	var client: PimpolhoBrainClient = room.brain_client
+	var actions: PimpolhoBrainActions = room.brain_actions
+	var chat = room.chat
+	chat._listen_id = "a77"
+	_core({"type": "transcript", "reply_to": "a77", "text": "vou na padaria", "ignorado": true})
+	_check("ouvinte: fala sem o nome é ignorada (não vira turno)", chat._listen_id == "" and not actions.is_waiting())
+	chat._listen_id = "a78"
+	_core({"type": "transcript", "reply_to": "a78", "text": "Pimpolho, oi"})
+	_check("ouvinte: com o nome vira turno de conversa", chat._listen_id == "" and actions.is_waiting())
+	chat.listener.enabled = true
+	_core({"type": "done", "reply_to": "a78"})
+	_check("ouvinte: depois da resposta abre a janela de conversa", chat.in_conversation() and not actions.is_waiting())
+	chat.listener.enabled = false
+	_check("ouvinte: status leva o modo ouvinte", chat._status().has("ouvinte"))
+
+	var commands := []
+	actions.app_command.connect(func(c): commands.append(c))
+	_check("comando_app: aceita ouvir_desligar", actions.apply("comando_app", {"comando": "ouvir_desligar"}))
+	_check("comando_app: recusa comando desconhecido", not actions.apply("comando_app", {"comando": "formatar"}))
+	_check("comando_app: emitiu só o válido", commands == ["ouvir_desligar"])

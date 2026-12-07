@@ -23,6 +23,7 @@ public sealed class ToolCatalog
     public static readonly string[] Emotions =
         ["normal", "feliz", "confuso", "orgulhoso", "irritado", "triste", "assustado", "sonolento", "focado", "erro"];
 
+    public static readonly string[] AppCommands = ["ouvir_ligar", "ouvir_desligar", "atualizar"];
     public static readonly string[] Places = ["cama", "brinquedo", "centro", "esquerda", "direita"];
 
     public static readonly string[] Actions = ["dormir", "acordar", "brincar", "bocejar", "olhar_em_volta", "gesto"];
@@ -90,6 +91,14 @@ public sealed class ToolCatalog
             ToolLevel.Verde,
             Schema(new() { ["acao"] = Enum(Actions, "Ação.") }, "acao"),
             SendAction("fazer_acao")),
+
+        new ToolDefinition(
+            "comando_app",
+            "Comando pro próprio app: ouvir_ligar / ouvir_desligar (modo ouvinte, escuta contínua que responde " +
+            "quando ouve 'Pimpolho') ou atualizar (procura versão nova do app e reabre).",
+            ToolLevel.Verde,
+            Schema(new() { ["comando"] = Enum(AppCommands, "Comando.") }, "comando"),
+            SendAction("comando_app")),
 
         new ToolDefinition(
             "mostrar_painel",

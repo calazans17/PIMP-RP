@@ -31,6 +31,8 @@ public sealed record PimpolhoStatus
     public string? Target { get; init; }
     /// <summary>Versão do app (número do build) que está rodando no celular.</summary>
     public int? App { get; init; }
+    /// <summary>Modo ouvinte ligado no app.</summary>
+    public bool? Ouvinte { get; init; }
 }
 
 /// <summary>Mensagens Godot -> Core.</summary>
@@ -49,6 +51,8 @@ public sealed record InboundMessage
     public string? Audio { get; init; }
     public int? SampleRate { get; init; }
     public int? Channels { get; init; }
+    /// <summary>Modo ouvinte: "palavra" (só responde se ouvir "Pimpolho") ou "conversa" (já está conversando).</summary>
+    public string? Escuta { get; init; }
 }
 
 /// <summary>Mensagens Core -> Godot.</summary>
@@ -66,12 +70,14 @@ public sealed record OutboundMessage
     public string? Version { get; init; }
     public string? Stt { get; init; }
     public string? Text { get; init; }
+    /// <summary>transcript do modo ouvinte que não era pro Pimpolho (sem o nome, ou barulho).</summary>
+    public bool? Ignorado { get; init; }
 
     public static OutboundMessage Welcome(string brain, string stt) =>
         new() { Type = "welcome", Brain = brain, Version = CoreInfo.Version, Stt = stt };
 
-    public static OutboundMessage Transcript(string? replyTo, string text) =>
-        new() { Type = "transcript", ReplyTo = replyTo, Text = text };
+    public static OutboundMessage Transcript(string? replyTo, string text, bool ignored = false) =>
+        new() { Type = "transcript", ReplyTo = replyTo, Text = text, Ignorado = ignored ? true : null };
 
     public static OutboundMessage Action(string? replyTo, string name, JsonObject args) =>
         new() { Type = "action", ReplyTo = replyTo, Name = name, Args = args };

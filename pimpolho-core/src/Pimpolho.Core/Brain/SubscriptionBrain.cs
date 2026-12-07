@@ -309,6 +309,10 @@ public sealed class SubscriptionMind : IDisposable
         if (place is not null && place != "nenhum" && action is not ("dormir" or "brincar"))
             await Call(sink, "ir_ate", new() { ["lugar"] = place }, ct);
 
+        var command = Str(reply, "comando_app");
+        if (command is not null && command != "nenhum")
+            await Call(sink, "comando_app", new() { ["comando"] = command }, ct);
+
         var panelText = Str(reply, "painel_texto");
         if (panelText is not null)
             await Call(sink, "mostrar_painel", new()
@@ -414,6 +418,8 @@ public sealed class SubscriptionMind : IDisposable
                 ["emocao"] = Enum([.. ToolCatalog.Emotions, "nenhuma"]),
                 ["acao"] = Enum([.. ToolCatalog.Actions, "nenhuma"]),
                 ["lugar"] = Enum([.. ToolCatalog.Places, "nenhum"]),
+                ["comando_app"] = Enum([.. ToolCatalog.AppCommands, "nenhum"],
+                    "Só quando o dono pedir: ligar/desligar o modo ouvinte ou atualizar o app."),
                 ["painel_titulo"] = new JsonObject { ["type"] = "string" },
                 ["painel_texto"] = new JsonObject { ["type"] = "string", ["description"] = "Só pra conteúdo longo (listas, passos, links). Senão, vazio." },
                 ["lembrar"] = new JsonObject { ["type"] = "string", ["description"] = "Um fato novo e duradouro sobre o dono pra guardar na memória, ou vazio." },
@@ -515,6 +521,9 @@ public static class SubscriptionPrompt
         - acao: dormir (vai pra cama), acordar, brincar (vai até o brinquedo), bocejar, olhar_em_volta,
           gesto, ou "nenhuma". Use quando fizer sentido ou quando pedirem.
         - lugar: pra onde andar no quarto (cama, brinquedo, centro, esquerda, direita) ou "nenhum".
+        - comando_app: ouvir_ligar / ouvir_desligar quando o dono pedir pra você ficar escutando (modo
+          ouvinte: o app escuta direto e você responde quando ouvir seu nome) ou parar de escutar;
+          atualizar quando ele pedir pra você se atualizar (o app procura versão nova e reabre). Senão "nenhum".
         - painel_titulo e painel_texto: quando a resposta precisar de mais que duas frases (passos, lista,
           resultados de pesquisa, links). Aí a fala é uma frase curta e o resto vai no painel.
         - lembrar: quando o dono contar algo duradouro sobre ele (nome, trabalho, gostos, metas, pessoas

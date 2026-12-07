@@ -135,6 +135,14 @@ public sealed class BrainSession(
         var listening = System.Diagnostics.Stopwatch.StartNew();
         var text = samples.Length < AudioConvert.WhisperRate / 4 ? "" : await stt.TranscribeAsync(samples, ct);
         timings?.Record("ouvir", listening.ElapsedMilliseconds);
+        // Modo ouvinte: fala que não era pra ele (sem o nome) ou barulho é ignorada em silêncio.
+        if (msg.Escuta is "palavra" or "conversa"
+            && (WakeWord.IsNoise(text) || (msg.Escuta == "palavra" && !WakeWord.Contains(text))))
+        {
+            await SendAsync(OutboundMessage.Transcript(msg.Id, text, ignored: true), ct);
+            await SendAsync(OutboundMessage.Done(msg.Id), ct);
+            return;
+        }
         await SendAsync(OutboundMessage.Transcript(msg.Id, text), ct);
         if (string.IsNullOrWhiteSpace(text))
         {

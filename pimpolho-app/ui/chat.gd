@@ -12,6 +12,12 @@ extends CanvasLayer
 ##   /voz on | off                   liga/desliga a voz dele (o balão continua)
 ##   /reset                          começa a conversa do zero
 ##   /debug                          mostra/esconde o painel de números (HUD)
+##   /ouvir [on | off]               modo ouvinte (escuta direto; responde quando ouve "Pimpolho")
+##
+## Modo ouvinte (audio/listener.gd): o microfone fica aberto; quando você para
+## de falar, o trecho vai pro Core, que só segue se tiver o nome "Pimpolho".
+## Depois que ele responde, por CONVERSATION_SECONDS dá pra continuar sem
+## repetir o nome. Enquanto ele fala ou pensa, o ouvido pausa (pra não se ouvir).
 
 signal listening_changed(active: bool)
 
@@ -25,6 +31,10 @@ var voice: PimpolhoVoice
 var hud: CanvasLayer
 
 const MAX_TALK_SECONDS := 30.0
+## Depois de ele responder, quanto tempo dá pra seguir falando sem dizer "Pimpolho".
+const CONVERSATION_SECONDS := 20.0
+## Espera depois que ele termina de falar antes de voltar a ouvir (eco da sala).
+const ECHO_COOLDOWN := 0.6
 ## Quanto esperar o Core acordar com uma mensagem na fila.
 const WAKE_TIMEOUT := 90.0
 
@@ -51,6 +61,12 @@ var _update_button: Button
 var _bar: PanelContainer
 var _mic_icon: Control
 var _status_dot: Label
+var listener: PimpolhoListener
+var _listen_button: Button
+var _listen_id := ""
+var _conversation_until := 0.0
+var _quiet_since := 0.0
+var _reopen_when_ready := false
 
 const ACCENT := Color(0.56, 0.44, 0.98)
 const MIC_COLOR := Color(0.22, 0.68, 0.62)
@@ -67,7 +83,19 @@ func setup() -> void:
 	brain_client.confirm_requested.connect(_on_confirm_requested)
 	brain_client.turn_finished.connect(brain_actions.end_turn)
 	brain_client.core_error.connect(func(message): show_speech("(%s)" % message, 3.0))
-	brain_client.transcript_received.connect(func(_id, text): show_heard(text))
+	brain_client.transcript_received.connect(_on_transcript)
+	brain_client.transcript_ignored.connect(func(id):
+		if id == _listen_id:
+			_listen_id = "")
+	brain_client.turn_finished.connect(_on_turn_finished)
+	brain_actions.app_command.connect(run_app_command)
+	listener = PimpolhoListener.new()
+	listener.name = "Listener"
+	add_child(listener)
+	listener.utterance.connect(_on_utterance)
+	listener.enabled_changed.connect(func(_on): _update_listen_button())
+	listener.speaking_changed.connect(func(_on): _update_listen_button())
+	_update_listen_button()
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
 	if voice != null:
@@ -81,7 +109,11 @@ func setup() -> void:
 	if updater != null:
 		updater.update_ready.connect(func(v):
 			_update_button.text = "Reabrir (v%d)" % v
-			show_speech("Baixei uma versão nova de mim! Toca em Reabrir pra eu me atualizar.", 6.0))
+			if _reopen_when_ready:
+				_reopen_when_ready = false
+				update_now()  # pedido por voz: já fecha pra reabrir na versão nova
+			else:
+				show_speech("Baixei uma versão nova de mim! Toca em Reabrir pra eu me atualizar.", 6.0))
 		updater.apk_needed.connect(func(v):
 			show_panel("Atualização %d" % v, "Essa versão precisa de um APK novo (mudou algo nativo).\n" +
 				"Baixe em github.com/calazans17/PIMP-RP/actions > APK Android > pimpolho-apk."))
@@ -91,6 +123,7 @@ func focus_input() -> void:
 
 func _process(_delta: float) -> void:
 	_follow_keyboard()
+	_update_listener()
 	if _bubble.visible and pimpolho != null:
 		var head := pimpolho.get_global_transform_with_canvas().origin
 		var width := get_viewport().get_visible_rect().size.x
@@ -152,6 +185,8 @@ func start_talking() -> void:
 		voice.stop()
 	_talking = true
 	_talk_id += 1
+	if listener != null:
+		listener.suspend(true)
 	_set_mic_recording(true)
 	if state_machine.current_state == PimpolhoState.State.IDLE:
 		state_machine.change_state(PimpolhoState.State.LISTENING)
@@ -172,6 +207,8 @@ func stop_talking() -> void:
 	if not _talking:
 		return
 	_set_mic_recording(false)
+	if listener != null:
+		listener.suspend(false)
 	voice_recorder.stop_recording()  # -> recording_finished -> _on_recording_finished (na hora)
 	if _talking:
 		# Nada chegou: microfone sem permissão ou bus de gravação quebrado.
@@ -252,9 +289,91 @@ func _wait_for_core(id: String) -> void:
 			show_speech("Não consegui acordar meu cérebro. Tenta de novo daqui a pouco?", 4.0)
 	)
 
+# ---------------------------------------------------------------------------
+# Modo ouvinte
+# ---------------------------------------------------------------------------
+
+func in_conversation() -> bool:
+	return Time.get_ticks_msec() / 1000.0 < _conversation_until
+
+## Pausa o ouvido enquanto ele fala/pensa (e um tiquinho depois), e estica a
+## janela de conversa enquanto ele ainda está respondendo.
+func _update_listener() -> void:
+	if listener == null or not listener.enabled:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	var busy := _talking or _listen_id != "" or (brain_actions != null and brain_actions.is_waiting()) \
+		or (voice != null and voice.is_playing_audio()) or DisplayServer.tts_is_speaking()
+	if busy:
+		_quiet_since = now
+		if in_conversation():
+			_conversation_until = now + CONVERSATION_SECONDS
+	listener.paused = busy or now - _quiet_since < ECHO_COOLDOWN
+
+func _on_utterance(pcm: PackedByteArray) -> void:
+	if not brain_client.is_connected_to_core():
+		brain_client.wake()
+		return
+	var escuta := "conversa" if in_conversation() else "palavra"
+	_listen_id = brain_client.send_audio_message(pcm, PimpolhoVoicePacker.TARGET_RATE, _status(), escuta)
+
+func _on_transcript(id: String, text: String) -> void:
+	show_heard(text)
+	if id != "" and id == _listen_id:
+		# Era pra ele: agora sim vira um turno de conversa.
+		_listen_id = ""
+		if voice != null:
+			voice.stop()
+		brain_actions.begin_turn(id)
+
+func _on_turn_finished(id: String) -> void:
+	if id == _listen_id:
+		_listen_id = ""
+	if listener != null and listener.enabled:
+		_conversation_until = Time.get_ticks_msec() / 1000.0 + CONVERSATION_SECONDS
+
+func set_listening_mode(on: bool) -> void:
+	if listener == null:
+		return
+	listener.set_enabled(on)
+	if on and not listener.enabled:
+		show_speech("Não consegui abrir o microfone pra ficar ouvindo.", 3.5)
+		return
+	_conversation_until = 0.0
+	show_speech("Tô ouvindo! É só me chamar: \"Pimpolho, ...\"" if on else "Parei de ficar ouvindo.", 3.5)
+
+## Comandos que o cérebro manda pro app (pedidos por voz ou texto).
+func run_app_command(command: String) -> void:
+	match command:
+		"ouvir_ligar":
+			# Liga depois que ele terminar de falar a confirmação.
+			get_tree().create_timer(0.1).timeout.connect(func(): set_listening_mode(true))
+		"ouvir_desligar":
+			set_listening_mode(false)
+		"atualizar":
+			var updater := get_node_or_null("/root/Atualizador")
+			if updater != null and updater.enabled() and updater.pending_version == 0:
+				_reopen_when_ready = true
+				get_tree().create_timer(20.0).timeout.connect(func(): _reopen_when_ready = false)
+			get_tree().create_timer(3.0).timeout.connect(update_now)  # deixa ele terminar a fala
+
+func _on_listen_pressed() -> void:
+	set_listening_mode(listener == null or not listener.enabled)
+
+func _update_listen_button() -> void:
+	if _listen_button == null:
+		return
+	var on := listener != null and listener.enabled
+	_listen_button.text = ("● Ouvindo" if listener.is_speaking() else "Ouvindo") if on else "Ouvir"
+	var style := _listen_button.get_theme_stylebox("normal") as StyleBoxFlat
+	if style != null:
+		style.bg_color = ACCENT if on else Color(0.08, 0.09, 0.15, 0.85)
+
 ## Status do Pimpolho + versão do app (pra ele saber em que versão está).
 func _status() -> Dictionary:
 	var status: Dictionary = life_controller.get_status()
+	if listener != null:
+		status["ouvinte"] = listener.enabled
 	var updater := get_node_or_null("/root/Atualizador")
 	if updater != null:
 		status["app"] = updater.running_version
@@ -306,12 +425,14 @@ func _run_command(text: String) -> void:
 			show_panel("Versão", updater.describe() if updater != null else "sem atualizador")
 			if updater != null:
 				updater.check_now()
+		"/ouvir":
+			set_listening_mode(parts[1] != "off" if parts.size() > 1 else not listener.enabled)
 		"/debug":
 			if hud != null:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/reset\n/debug")
 
 func _on_action(name: String, args: Dictionary) -> void:
 	if not brain_actions.apply(name, args):
@@ -436,6 +557,30 @@ func _build_ui() -> void:
 	_update_button.offset_bottom = 58
 	_update_button.pressed.connect(update_now)
 	_root.add_child(_update_button)
+
+	# Botão "Ouvir" (embaixo do Atualizar): liga/desliga o modo ouvinte.
+	_listen_button = Button.new()
+	_listen_button.text = "Ouvir"
+	_listen_button.focus_mode = Control.FOCUS_NONE
+	_listen_button.add_theme_font_size_override("font_size", 18)
+	_listen_button.add_theme_color_override("font_color", Color.WHITE)
+	var listen_style := StyleBoxFlat.new()
+	listen_style.bg_color = Color(0.08, 0.09, 0.15, 0.85)
+	listen_style.set_corner_radius_all(18)
+	listen_style.content_margin_left = 14
+	listen_style.content_margin_right = 14
+	listen_style.content_margin_top = 8
+	listen_style.content_margin_bottom = 8
+	for state in ["normal", "hover", "pressed", "focus"]:
+		_listen_button.add_theme_stylebox_override(state, listen_style)
+	_listen_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_listen_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_listen_button.offset_left = -150
+	_listen_button.offset_right = -16
+	_listen_button.offset_top = 68
+	_listen_button.offset_bottom = 110
+	_listen_button.pressed.connect(_on_listen_pressed)
+	_root.add_child(_listen_button)
 
 	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
 	_bar = PanelContainer.new()

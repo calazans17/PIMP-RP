@@ -13,6 +13,8 @@ signal action_received(name: String, args: Dictionary)
 signal confirm_requested(request_id: String, title: String, summary: String)
 signal turn_finished(message_id: String)
 signal transcript_received(message_id: String, text: String)
+## Modo ouvinte: o trecho ouvido não era pro Pimpolho (sem o nome, ou barulho).
+signal transcript_ignored(message_id: String)
 signal core_error(message: String)
 
 const CONFIG_PATH := "user://core.cfg"
@@ -104,7 +106,9 @@ func send_user_message(text: String, status: Dictionary) -> String:
 
 ## Manda uma fala gravada (PCM 16 bits mono, ver voice_packer.gd). O Core
 ## transcreve, devolve um "transcript" e segue como uma mensagem normal.
-func send_audio_message(pcm: PackedByteArray, sample_rate: int, status: Dictionary) -> String:
+## `escuta`: "" (botão de microfone), "palavra" (modo ouvinte: só vale com o
+## nome "Pimpolho") ou "conversa" (modo ouvinte, logo depois de ele responder).
+func send_audio_message(pcm: PackedByteArray, sample_rate: int, status: Dictionary, escuta := "") -> String:
 	if not is_connected_to_core() or pcm.is_empty():
 		return ""
 	_next_id += 1
@@ -112,7 +116,7 @@ func send_audio_message(pcm: PackedByteArray, sample_rate: int, status: Dictiona
 	_send({
 		"type": "audio_message", "id": id, "sample_rate": sample_rate, "channels": 1,
 		"audio": Marshalls.raw_to_base64(pcm), "status": status,
-	})
+	}.merged({"escuta": escuta} if escuta != "" else {}))
 	return id
 
 func send_confirm(request_id: String, approved: bool) -> void:
@@ -175,6 +179,9 @@ func _handle(text: String) -> void:
 		"confirm_request":
 			confirm_requested.emit(str(msg.get("request_id", "")), str(msg.get("title", "")), str(msg.get("summary", "")))
 		"transcript":
+			if msg.get("ignorado", false):
+				transcript_ignored.emit(str(msg.get("reply_to", "")))
+				return
 			transcript_received.emit(str(msg.get("reply_to", "")), str(msg.get("text", "")))
 		"done":
 			turn_finished.emit(str(msg.get("reply_to", "")))
