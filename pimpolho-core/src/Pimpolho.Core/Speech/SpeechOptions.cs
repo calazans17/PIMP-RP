@@ -22,7 +22,14 @@ public sealed class SpeechOptions
     public bool Voice { get; set; } = true;
     public string VoiceCommand { get; set; } = "/opt/piper/piper";
     public string VoiceModel { get; set; } = "/opt/piper/voz.onnx";
-    /// <summary>Menor = fala mais rápido (1.0 é o normal do modelo). O app já toca um pouco
-    /// mais agudo e rápido (tom do Pimpolho), então aqui fica no normal.</summary>
+    /// <summary>Menor = fala mais rápido (1.0 é o normal do modelo). O tom (VoiceTone) já acelera um pouco.</summary>
     public double VoiceLengthScale { get; set; } = 1.0;
+    /// <summary>Tom do Pimpolho na voz do Piper: toca 10% mais rápido e agudo (sem efeito, sem distorção).</summary>
+    public double VoiceTone { get; set; } = 1.1;
+
+    /// <summary>Chave da voz do Google (Chirp 3 HD). Vazia = só o Piper. Vem de GOOGLE_TTS_KEY.</summary>
+    public string GoogleKey { get; set; } = "";
+    /// <summary>Qual voz do Google. Ouça as opções na página do Chirp 3 HD e troque por Speech__GoogleVoice.</summary>
+    public string GoogleVoice { get; set; } = "pt-BR-Chirp3-HD-Puck";
+    public double GoogleSpeakingRate { get; set; } = 1.05;
 }

@@ -66,6 +66,22 @@ pode deixar a aba aberta e ir fazer outra coisa. No fim aparece:
 
 Digite essa linha no chat do app. Pronto.
 
+## Voz com emoção (Google Chirp 3 HD, grátis até 1 milhão de letras/mês)
+
+A voz padrão (Piper) é limitada. A do Google é natural e expressiva:
+
+1. No mesmo projeto `pimpolho`: <https://console.cloud.google.com/apis/library/texttospeech.googleapis.com> → **Ativar**.
+2. <https://console.cloud.google.com/apis/credentials> → **Criar credenciais → Chave de API**.
+   Em **Editar chave → Restrições de API**, marque só **Cloud Text-to-Speech API** e salve.
+3. Coloque a chave **no servidor**, nunca na conversa:
+   - Render: **Environment → Add** `GOOGLE_TTS_KEY` = a chave → **Save**.
+   - Máquina do Google: o instalador pergunta. Se já instalou: `nano ~/PIMP-RP/deploy/oracle/.env`,
+     adicione `GOOGLE_TTS_KEY=a-chave` e rode `cd ~/PIMP-RP/deploy/oracle && sudo docker compose up -d`.
+4. Pra trocar de voz, `Speech__GoogleVoice=pt-BR-Chirp3-HD-NOME` (padrão `Puck`; outras: `Achird`,
+   `Fenrir`, `Orus`, `Charon`, `Zephyr`, `Aoede`...). Se a chave falhar ou a cota acabar, ele volta pro Piper sozinho.
+
+Confira em `/health`: `"voz_motor": "google"`.
+
 ## Dia a dia
 
 - **Ver se está vivo**: `https://SEU-ENDERECO.sslip.io/health` no navegador.

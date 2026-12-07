@@ -47,6 +47,8 @@ if [ ! -f .env ]; then
   read -rsp "CLAUDE_CODE_OAUTH_TOKEN: " CLAUDE_TOKEN </dev/tty; echo
   echo "Cole o token do GitHub (pro Pimpolho mexer em projetos). Enter pra pular."
   read -rsp "GH_TOKEN: " GH </dev/tty; echo
+  echo "Cole a chave da voz do Google (Text-to-Speech, voz com emoção). Enter pra pular."
+  read -rsp "GOOGLE_TTS_KEY: " VOZ </dev/tty; echo
   IP="$(curl -fsS https://api.ipify.org || curl -fsS https://ifconfig.me)"
   SENHA="$(openssl rand -hex 16)"
   umask 077
@@ -54,6 +56,7 @@ if [ ! -f .env ]; then
     echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_TOKEN"
     echo "PIMPOLHO__TOKEN=$SENHA"
     [ -n "$GH" ] && echo "GH_TOKEN=$GH"
+    [ -n "$VOZ" ] && echo "GOOGLE_TTS_KEY=$VOZ"
     echo "DOMINIO=${IP//./-}.sslip.io"
     # Pouca memória: modelo de voz (ouvido) leve.
     if [ "$MEM_MB" -lt 2500 ]; then echo "SPEECH_MODEL=tiny"; fi

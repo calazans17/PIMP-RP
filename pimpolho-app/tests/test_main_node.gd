@@ -661,8 +661,7 @@ func _test_voice() -> void:
 	voice.stop()
 	_check("voz_audio sem áudio: fica só no balão (sem trocar de voz)", room.brain_actions.apply("voz_audio", {"texto": "Já volto"})
 		and not voice.is_playing_audio())
-	_check("voz do Core sai no tom do Pimpolho (sem efeito robô por padrão)",
-		voice._player.stream != null and voice._player.stream.mix_rate == int(22050 * PimpolhoVoice.TONE))
+	_check("voz do Core sai limpa por padrão (sem efeito robô)", not voice.robot and voice._player.bus == "Master")
 	chat._run_command("/voz robo off")
 	_check("/voz robo off tira o efeito", not voice.robot and voice._player.bus == "Master")
 	chat._run_command("/voz robo on")

@@ -68,7 +68,7 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
             if (await Task.WhenAny(read, Task.Delay(Timeout, ct)) != read || await read is null || !File.Exists(file))
                 throw new IOException("o Piper aberto não devolveu a fala a tempo");
             _persistentFailures = 0;
-            return await File.ReadAllBytesAsync(file, ct);
+            return Wav.Retime(await File.ReadAllBytesAsync(file, ct), options.VoiceTone);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -118,7 +118,7 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
                 logger.LogWarning("Piper falhou: {Error}", result.Describe());
                 return null;
             }
-            return await File.ReadAllBytesAsync(file, ct);
+            return Wav.Retime(await File.ReadAllBytesAsync(file, ct), options.VoiceTone);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -54,8 +54,12 @@ builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
     string.IsNullOrWhiteSpace(speechOptions.ModelDir) ? Path.Combine(options.DataDir, "modelos") : speechOptions.ModelDir,
     sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
 builder.Services.AddHostedService<SpeechWarmup>();
-builder.Services.AddSingleton<ITextToSpeech>(sp => new PiperTextToSpeech(speechOptions, new ProcessRunner(),
-    sp.GetRequiredService<ILogger<PiperTextToSpeech>>()));
+// Voz: a do Google (natural, com emoção) se tiver a chave; o Piper fica de reserva.
+if (string.IsNullOrWhiteSpace(speechOptions.GoogleKey))
+    speechOptions.GoogleKey = Environment.GetEnvironmentVariable("GOOGLE_TTS_KEY") ?? "";
+builder.Services.AddSingleton<ITextToSpeech>(sp => new FallbackTextToSpeech(
+    new GoogleTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<GoogleTextToSpeech>>()),
+    new PiperTextToSpeech(speechOptions, new ProcessRunner(), sp.GetRequiredService<ILogger<PiperTextToSpeech>>())));
 builder.Services.AddHostedService<AgentWorker>();
 var repoNames = agentOptions.Repos.Keys.Concat(agentOptions.GitHubRepos.Keys).Distinct().ToList();
 // Auto-desenvolvimento: com o agente ligado (GH_TOKEN), ele pode aplicar o pull request que fez em si mesmo.
@@ -108,6 +112,7 @@ app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent
     agent = agent.Enabled,
     email = options.Email,
     voz = tts.Ready,
+    voz_motor = (tts as FallbackTextToSpeech)?.Name,
     modelo = options.SubscriptionModel,
     tempos_ms = timings.Snapshot(),
     sessions = hub.Count,

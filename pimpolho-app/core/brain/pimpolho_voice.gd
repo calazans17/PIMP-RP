@@ -19,9 +19,6 @@ var voice_id := ""
 ## Efeito robótico na voz que vem do Core (/voz robo on|off). Desligado por padrão:
 ## o "pitch shift" do Godot deixa a voz metálica e embolada.
 var robot := false
-## Tom do Pimpolho: toca a voz do Core um pouco mais rápida, o que também a deixa
-## mais aguda. Diferente do efeito robô, não distorce nada.
-const TONE := 1.1
 
 const ROBOT_BUS := "Robo"
 
@@ -79,13 +76,12 @@ func speak(text: String) -> void:
 func expect_server_audio() -> void:
 	_skip_next_tts = true
 
-## Toca a fala que o Core gerou (Piper), no tom do Pimpolho (e no bus "Robo", se ligado).
+## Toca a fala que o Core gerou (Google ou Piper; o tom já vem pronto de lá), no bus "Robo" se ligado.
 ## Falas seguidas (ex: "deixa eu ver" + a resposta) tocam em fila, na ordem.
 func play_wav(wav: PackedByteArray) -> void:
 	var stream := wav_from_bytes(wav)
 	if stream == null or not enabled:
 		return
-	stream.mix_rate = int(stream.mix_rate * TONE)
 	if _player.playing:
 		_queue.append(stream)
 		return

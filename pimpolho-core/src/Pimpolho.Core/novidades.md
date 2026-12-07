@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Posso ganhar uma voz nova, natural e com emoção (a do Google), se você colocar a chave GOOGLE_TTS_KEY no servidor. E agora falo com mais sentimento: eita, uau, hmm...
 - 07/12/2026 — Minha voz ficou mais limpa (tirei o efeito robô; dá pra pôr de volta com /voz robo on) e começa mais rápido: falo a primeira frase enquanto preparo o resto.
 - 07/12/2026 — Não esqueço mais tudo quando o servidor reinicia: seu celular guarda uma cópia da minha memória e da nossa conversa recente e me devolve quando conecta. Aí eu retomo o assunto de onde parou.
 - 07/12/2026 — Posso me desenvolver: você pede uma mudança em mim, meu agente de código faz, os testes rodam e, se você mandar aplicar (e confirmar na tela), eu aplico em mim mesmo. Só aplico com os testes verdes. Depois é só me pedir pra atualizar.
