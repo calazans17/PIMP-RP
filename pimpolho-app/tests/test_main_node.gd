@@ -585,6 +585,10 @@ func _test_voice() -> void:
 	_check("fila tem limite", client.send_user_message("demais", {}) == "")
 	client.drop_pending()
 	_check("drop_pending esvazia a fila", not client.has_pending())
+	room.brain_actions.begin_turn("t1")
+	chat._on_connection_changed(false, "")
+	_check("conexão caiu no meio da resposta: para de pensar", not room.brain_actions.is_waiting()
+		and room.state_machine.current_state != PimpolhoState.State.THINKING)
 
 	_check("headless: sem voz de TTS, fica só no balão", not voice.can_speak())
 	voice.speak("teste")  # não pode quebrar

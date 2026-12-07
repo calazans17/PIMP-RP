@@ -555,5 +555,11 @@ public static class SubscriptionPrompt
         """;
 
     public static string Build(string memoryBlock, bool projects, bool routines = false, bool email = false) =>
-        Text + (projects ? ProjectsText : "") + (routines ? RoutinesText : "") + (email ? EmailText : "") + memoryBlock;
+        Text + (projects ? ProjectsText : "") + (routines ? RoutinesText : "") + (email ? EmailText : NoEmailText) + memoryBlock;
+
+    public const string NoEmailText = """
+
+        Você ainda NÃO tem acesso ao e-mail do dono. Se ele pedir pra ver ou enviar e-mail, diga na hora,
+        sem pesquisar nada, que o e-mail liga quando você estiver instalado no PC dele com o login do Claude.
+        """;
 }

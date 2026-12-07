@@ -280,6 +280,8 @@ func _on_connection_changed(connected: bool, brain_name: String) -> void:
 		_status_dot.add_theme_color_override("font_color", Color(0.45, 0.95, 0.55))
 	else:
 		_status_label.text = "sem Core"
+		if brain_actions != null and brain_actions.abandon_turn():
+			show_speech("Perdi a conexão com meu cérebro no meio da resposta. Manda de novo?", 4.0)
 		_status_dot.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
 
 func _on_confirm_requested(request_id: String, title: String, summary: String) -> void:

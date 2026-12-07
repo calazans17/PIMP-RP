@@ -34,6 +34,8 @@ var life_controller: PimpolhoLifeController
 
 var _speech_id := 0
 var _waiting_turn := ""
+## Sem "done" nesse tempo, ele desiste de esperar (o Core desiste com 120 s).
+const TURN_TIMEOUT := 150.0
 
 ## Chamado quando o usuário manda uma mensagem (antes da resposta chegar).
 func begin_turn(message_id: String) -> void:
@@ -44,6 +46,22 @@ func begin_turn(message_id: String) -> void:
 		life_controller.notify_user_interaction()
 	if state_machine.current_state != PimpolhoState.State.SLEEPING:
 		state_machine.change_state(PimpolhoState.State.THINKING)
+	if is_inside_tree():
+		get_tree().create_timer(TURN_TIMEOUT).timeout.connect(func():
+			if _waiting_turn == message_id:
+				end_turn(message_id)
+				_say("Me perdi pensando nisso. Tenta de novo?")
+		)
+
+func is_waiting() -> bool:
+	return _waiting_turn != ""
+
+## A conexão caiu no meio da resposta: para de "pensar". Devolve true se estava esperando.
+func abandon_turn() -> bool:
+	if _waiting_turn == "":
+		return false
+	end_turn(_waiting_turn)
+	return true
 
 ## "done" do Core: se ele ainda está "pensando" (não falou nada), volta ao normal.
 func end_turn(message_id: String) -> void:
