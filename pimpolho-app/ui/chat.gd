@@ -13,6 +13,7 @@ extends CanvasLayer
 ##   /reset                          começa a conversa do zero
 ##   /debug                          mostra/esconde o painel de números (HUD)
 ##   /ouvir [on | off]               modo ouvinte (escuta direto; responde quando ouve "Pimpolho")
+##   /tela auto|vertical|horizontal  gira com o celular/tablet ou trava (world/screen_layout.gd)
 ##   /timer MINUTOS [texto]          timer sem precisar do cérebro
 ##   /alarmes [cancelar]             lista (ou apaga) timers, alarmes e lembretes
 ##
@@ -73,6 +74,7 @@ var _conversation_until := 0.0
 var _quiet_since := 0.0
 var _reopen_when_ready := false
 var alarm_clock: PimpolhoAlarmClock
+var screen_layout: PimpolhoScreenLayout
 var _ring_player: AudioStreamPlayer
 var _rings_left := 0
 ## Quantas vezes o bipe repete (a cada RING_EVERY s) se ninguém tocar na tela.
@@ -171,17 +173,19 @@ func _lift_world(lift: float) -> void:
 	if pimpolho == null or not is_inside_tree():
 		return
 	var viewport := get_viewport()
+	# Tela deitada: o mundo já está deslocado (ver world/screen_layout.gd); a subida soma a isso.
+	var base := screen_layout.view_offset if screen_layout != null else Vector2.ZERO
 	var target := 0.0
 	if lift > 0.0:
 		var bar_top := viewport.get_visible_rect().size.y - 100.0 - lift
-		var feet := pimpolho.global_position.y + 30.0
+		var feet := pimpolho.global_position.y + base.y + 30.0
 		target = maxf(feet - (bar_top - 24.0), 0.0)
-	var current := -viewport.canvas_transform.origin.y
+	var current := base.y - viewport.canvas_transform.origin.y
 	var next := lerpf(current, target, 0.25)
 	if absf(next - target) < 0.5:
 		next = target
-	if next != current:
-		viewport.canvas_transform = Transform2D(0.0, Vector2(0.0, -next))
+	if next != current or viewport.canvas_transform.origin.x != base.x:
+		viewport.canvas_transform = Transform2D(0.0, base + Vector2(0.0, -next))
 
 # --- voz ---------------------------------------------------------------------
 
@@ -450,6 +454,12 @@ func _run_command(text: String) -> void:
 				updater.check_now()
 		"/ouvir":
 			set_listening_mode(parts[1] != "off" if parts.size() > 1 else not listener.enabled)
+		"/tela":
+			if screen_layout == null:
+				return
+			if parts.size() > 1 and parts[1] in PimpolhoScreenLayout.MODES:
+				screen_layout.set_mode(parts[1])
+			show_speech("Tela: %s." % screen_layout.mode, 2.5)
 		"/timer":
 			var minutes := float(parts[1]) if parts.size() > 1 and parts[1].is_valid_float() else 0.0
 			if minutes <= 0.0:
@@ -469,7 +479,7 @@ func _run_command(text: String) -> void:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
 
 # ---------------------------------------------------------------------------
 # Alarmes, timers e lembretes

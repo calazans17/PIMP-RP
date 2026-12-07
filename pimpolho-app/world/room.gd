@@ -33,6 +33,7 @@ extends Node2D
 @onready var voice: PimpolhoVoice = %Voice
 
 var _last_recording: AudioStreamWAV
+var screen_layout: PimpolhoScreenLayout
 
 func _ready() -> void:
 	voice_recorder.recording_finished.connect(_on_recording_finished)
@@ -59,6 +60,18 @@ func _ready() -> void:
 	chat.voice_recorder = voice_recorder
 	chat.voice = voice
 	chat.hud = hud
+	# Tela em pé ou deitada (tablet): laterais extras do quarto + escala + posição do mundo.
+	var sides := PimpolhoRoomSides.new()
+	sides.name = "Sides"
+	$Background.add_child(sides)
+	$Background.move_child(sides, 0)
+	var lights := PimpolhoNerdLights.new()
+	lights.name = "NerdLights"
+	$Background.add_child(lights)
+	screen_layout = PimpolhoScreenLayout.new()
+	screen_layout.name = "ScreenLayout"
+	add_child(screen_layout)
+	chat.screen_layout = screen_layout
 	chat.setup()
 	# Começa só com o quarto e ele na tela; os números voltam com F3 ou /debug.
 	hud.visible = false

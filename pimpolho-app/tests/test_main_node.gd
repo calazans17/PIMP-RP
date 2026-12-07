@@ -103,6 +103,9 @@ func _ready() -> void:
 	print("\n=== 13. Alarmes, timers e lembretes ===")
 	_test_alarms()
 
+	print("\n=== 14. Tela em pé / deitada e quarto nerd ===")
+	_test_screen_layout()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -795,3 +798,40 @@ func _test_alarms() -> void:
 func PimpolhoChat_beep_ok(chat) -> bool:
 	var beep: AudioStreamWAV = chat.beep_stream()
 	return beep != null and beep.data.size() > 10000
+
+# ---------------------------------------------------------------------------
+# 14. Tela em pé (celular) e deitada (tablet na estante)
+# ---------------------------------------------------------------------------
+func _test_screen_layout() -> void:
+	var portrait := PimpolhoScreenLayout.compute(Vector2(1080, 2400))
+	_check("em pé: quarto inteiro na largura, sem deslocar", not portrait["landscape"]
+		and portrait["base"] == Vector2i(720, 1280) and portrait["offset"] == Vector2.ZERO)
+	var tablet := PimpolhoScreenLayout.compute(Vector2(1280, 800))
+	var vis: Vector2 = tablet["visible"]
+	_check("deitado: altura fixa e largura da tela", tablet["landscape"]
+		and _approx(vis.y, PimpolhoScreenLayout.LANDSCAPE_HEIGHT) and _approx(vis.x, PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 1.6))
+	var off: Vector2 = tablet["offset"]
+	_check("deitado: quarto centralizado e mostrando a parte de baixo",
+		_approx(off.x, (vis.x - 720.0) / 2.0, 1.0) and _approx(off.y, -PimpolhoScreenLayout.LANDSCAPE_TOP))
+	_check("deitado: o chão inteiro (até 1280) cabe na tela",
+		_approx(PimpolhoScreenLayout.LANDSCAPE_TOP + PimpolhoScreenLayout.LANDSCAPE_HEIGHT, 1280.0, 1.0) or
+		PimpolhoScreenLayout.LANDSCAPE_TOP + PimpolhoScreenLayout.LANDSCAPE_HEIGHT >= 1280.0)
+	_check("deitado: as laterais desenhadas cobrem a sobra até 21:9",
+		(PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 21.0 / 9.0 - 720.0) / 2.0 <= PimpolhoRoomSides.SIDE)
+
+	var layout: PimpolhoScreenLayout = room.screen_layout
+	_check("room tem o layout de tela", layout != null and room.chat.screen_layout == layout)
+	layout.apply(Vector2(1280, 800))
+	_check("aplicar deitado move o mundo", layout.landscape and layout.view_offset.y < 0.0
+		and room.get_viewport().canvas_transform.origin == layout.view_offset)
+	layout.apply(Vector2(720, 1280))
+	_check("voltar em pé zera o deslocamento", not layout.landscape and layout.view_offset == Vector2.ZERO)
+
+	var sides = room.get_node_or_null("Background/Sides")
+	_check("laterais do quarto com a decoração nerd", sides != null and sides.get_child_count() == 2)
+	_check("luzinhas nerd (cursor, PC, servidor)", room.get_node_or_null("Background/NerdLights") != null)
+	var before := layout.mode
+	room.chat._run_command("/tela horizontal")
+	_check("/tela horizontal trava deitado", layout.mode == "horizontal")
+	room.chat._run_command("/tela " + before)
+	_check("/tela volta ao modo de antes", layout.mode == before)

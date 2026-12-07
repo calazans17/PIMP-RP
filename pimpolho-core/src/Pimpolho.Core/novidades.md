@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Quarto nerd: escrivaninha com dois monitores (código na tela, cursor piscando), PC com luz RGB, pôster espacial, foguete e cubo mágico na estante e fita de LED. E agora funciono com a tela deitada (tablet na estante): aparece mais quarto dos lados, com estante de livros, puff, quadro branco e meu servidorzinho piscando. Em tablet eu giro sozinho; /tela auto, vertical ou horizontal pra travar.
 - 07/12/2026 — Viro despertador: me pede timer ("10 minutos pro miojo"), alarme ("me acorda às 7") ou lembrete ("me lembra do boleto amanhã às 9"). Toca no celular mesmo com meu cérebro dormindo; toca na tela pra parar. Também dá /timer 10 e /alarmes.
 - 07/12/2026 — Não guardo segredo: se você falar senha, token ou cartão, eu nem vejo (vira [segredo apagado]) e te aviso pra trocar.
 - 07/12/2026 — Posso ganhar uma voz nova, natural e com emoção (a do Google), se você colocar a chave GOOGLE_TTS_KEY no servidor. E agora falo com mais sentimento: eita, uau, hmm...
