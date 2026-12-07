@@ -41,7 +41,9 @@ sign in"** está marcado.
 2. No PowerShell:
    ```
    cd $env:USERPROFILE\PIMP-RP\deploy\casa
-   (Get-Content .env) -notmatch '^CLAUDE_CODE_OAUTH_TOKEN=' + 'Pimpolho__Email=true' | Set-Content .env
+   $linhas = @(Get-Content .env) -notmatch '^CLAUDE_CODE_OAUTH_TOKEN='
+   $linhas += 'Pimpolho__Email=true'
+   [IO.File]::WriteAllLines("$PWD\.env", $linhas)
    docker compose up -d
    docker compose exec -it core claude
    ```
