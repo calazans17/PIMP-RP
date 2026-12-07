@@ -38,6 +38,7 @@ public sealed class SubscriptionMind : IDisposable
     private IClaudeProcess? _process;
     private string? _sessionId;
     private int _turns;
+    private int _restoresSeen;
     private DateTime _lastUse = DateTime.UtcNow;
 
     public SubscriptionMind(IClaudeProcessFactory processes, ToolExecutor executor, PimpolhoOptions options,
@@ -83,6 +84,7 @@ public sealed class SubscriptionMind : IDisposable
         {
             CloseProcess();
             SetSession(null);
+            _memory.ClearConversation();  // "/reset": começa do zero de verdade
             _turns = 0;
         }
         finally { _lock.Release(); }
@@ -109,6 +111,11 @@ public sealed class SubscriptionMind : IDisposable
             return;
         }
         await Apply(reply, sink, ct);
+
+        // Conversa recente + cópia pro celular (o disco do servidor pode ser apagado ao reiniciar).
+        _memory.RecordExchange(turn.Text, Str(reply, "fala") ?? "");
+        try { await sink.SendActionAsync("backup", _memory.Backup(), ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogDebug(ex, "Backup não foi pro app"); }
     }
 
     /// <summary>Uma pergunta ao Claude Code, com a fila (uma por vez) e a nova tentativa sem --resume.</summary>
@@ -164,7 +171,10 @@ public sealed class SubscriptionMind : IDisposable
 
     private IClaudeProcess EnsureProcess()
     {
+        // A memória veio da cópia do app depois que o processo abriu: reabre pra ela entrar no prompt.
+        if (_process is { IsAlive: true } && _memory.Restores != _restoresSeen) CloseProcess();
         if (_process is { IsAlive: true }) return _process;
+        _restoresSeen = _memory.Restores;
         CloseProcess();
         _process = _processes.Start(_options.ClaudeCommand, BuildArgs(_sessionId), _workDir, Env());
         return _process;
@@ -202,6 +212,8 @@ public sealed class SubscriptionMind : IDisposable
     {
         var now = Now(_options.TimeZone);
         var text = $"<agora>{now.ToString("dddd, dd/MM/yyyy HH:mm", new CultureInfo("pt-BR"))}</agora>\n";
+        // Conversa nova (servidor reiniciou ou o Claude Code recomeçou): traz as últimas trocas pra retomar o assunto.
+        if (_sessionId is null) text += _memory.RecentBlock();
         if (_repos.Count > 0 || Directory.Exists(Path.Combine(_options.DataDir, "projetos")))
         {
             var projects = await _executor.ExecuteAsync("ver_projetos", new Dictionary<string, JsonElement>(), sink, ct);
@@ -543,6 +555,8 @@ public static class SubscriptionPrompt
         emprego, clima, horários). Não pesquise sem necessidade: conversa normal não precisa. Ao trazer
         resultados, resuma no painel com os links.
 
+        Às vezes a mensagem traz <conversa_recente>: o fim da conversa de antes (você reiniciou). Continue
+        dali naturalmente, sem dizer que reiniciou nem que leu um histórico.
         Cada mensagem traz <agora> (data e hora do dono) e <status> com seu estado, humor e necessidades
         (0 a 100). Com energia baixa você fica sonolento; com social baixo fica carente e contente quando
         alguém aparece. Se estiver dormindo e alguém falar com você, acorde (acao acordar) antes de responder.

@@ -714,6 +714,15 @@ func _test_listener() -> void:
 	chat.listener.enabled = false
 	_check("ouvinte: status leva o modo ouvinte", chat._status().has("ouvinte"))
 
+	# Cópia da memória: o Core manda "backup" (não vira ação no Pimpolho) e o app devolve no hello.
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.BACKUP_PATH))
+	_core({"type": "action", "name": "backup", "args": {"memoria": ["se chama Pedro"], "conversa": []}})
+	_check("backup: guardado no celular", client.load_backup().get("memoria", []) == ["se chama Pedro"])
+	client.reset_conversation()
+	_check("backup: /reset esquece a conversa mas mantém os fatos",
+		not client.load_backup().has("conversa") and client.load_backup().has("memoria"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.BACKUP_PATH))
+
 	var commands := []
 	actions.app_command.connect(func(c): commands.append(c))
 	_check("comando_app: aceita ouvir_desligar", actions.apply("comando_app", {"comando": "ouvir_desligar"}))

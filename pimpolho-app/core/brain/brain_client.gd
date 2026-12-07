@@ -124,6 +124,10 @@ func send_confirm(request_id: String, approved: bool) -> void:
 
 func reset_conversation() -> void:
 	_send({"type": "reset"})
+	var backup := load_backup()
+	if backup.has("conversa"):
+		backup.erase("conversa")  # "/reset" esquece a conversa (os fatos da memória ficam)
+		save_backup(backup)
 
 func _process(delta: float) -> void:
 	_clock += delta
@@ -134,7 +138,12 @@ func _process(delta: float) -> void:
 		if not _was_open:
 			_was_open = true
 			_retry_delay = 1.0
-			_send({"type": "hello", "token": token, "client": "godot"})
+			# Devolve a cópia da memória: o servidor pode ter acordado com o disco apagado.
+			var hello := {"type": "hello", "token": token, "client": "godot"}
+			var backup := load_backup()
+			if not backup.is_empty():
+				hello["backup"] = backup
+			_send(hello)
 			for message in _pending:
 				_socket.send_text(message)
 			_pending.clear()
@@ -174,6 +183,9 @@ func _handle(text: String) -> void:
 			print("🧠 Core conectado (cérebro: %s, versão %s)." % [brain_name, msg.get("version", "?")])
 			connection_changed.emit(true, brain_name)
 		"action":
+			if str(msg.get("name", "")) == "backup":
+				save_backup(msg.get("args", {}))
+				return
 			var args = msg.get("args", {})
 			action_received.emit(str(msg.get("name", "")), args if args is Dictionary else {})
 		"confirm_request":
@@ -188,6 +200,23 @@ func _handle(text: String) -> void:
 		"error":
 			push_warning("Core: %s" % msg.get("message", ""))
 			core_error.emit(str(msg.get("message", "")))
+
+## Cópia da memória do Pimpolho (fatos + conversa recente) que o Core manda
+## depois de cada resposta. Fica no celular, que não perde nada ao reiniciar.
+const BACKUP_PATH := "user://cerebro_backup.json"
+
+func save_backup(backup) -> void:
+	if not backup is Dictionary:
+		return
+	var file := FileAccess.open(BACKUP_PATH, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(backup))
+
+func load_backup() -> Dictionary:
+	if not FileAccess.file_exists(BACKUP_PATH):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(BACKUP_PATH))
+	return data if data is Dictionary else {}
 
 func _load_config() -> void:
 	var env_url := OS.get_environment("PIMPOLHO_CORE_URL")

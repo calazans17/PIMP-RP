@@ -53,6 +53,8 @@ public sealed record InboundMessage
     public int? Channels { get; init; }
     /// <summary>Modo ouvinte: "palavra" (só responde se ouvir "Pimpolho") ou "conversa" (já está conversando).</summary>
     public string? Escuta { get; init; }
+    /// <summary>hello: a cópia da memória que o app guardou (ver MemoryStore.Backup).</summary>
+    public System.Text.Json.Nodes.JsonObject? Backup { get; init; }
 }
 
 /// <summary>Mensagens Core -> Godot.</summary>

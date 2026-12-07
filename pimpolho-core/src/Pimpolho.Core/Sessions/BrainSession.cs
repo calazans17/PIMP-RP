@@ -16,7 +16,8 @@ namespace Pimpolho.Core.Sessions;
 /// </summary>
 public sealed class BrainSession(
     WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
-    ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null, Timings? timings = null)
+    ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null, Timings? timings = null,
+    MemoryStore? memory = null)
     : IActionSink
 {
     /// <summary>30 s de voz a 16 kHz em base64 cabem com folga.</summary>
@@ -60,6 +61,10 @@ public sealed class BrainSession(
                         return;
                     }
                     _authenticated = true;
+                    // O servidor pode ter perdido a memória (disco apagado ao reiniciar): o app devolve a cópia dele.
+                    if (memory?.Restore(msg.Backup) == true)
+                        logger.LogInformation("Memória restaurada da cópia do app ({Facts} fatos, {Turns} trocas)",
+                            memory.Facts.Count, memory.Recent.Count);
                     break;
 
                 case "user_message" or "audio_message" when !_authenticated:

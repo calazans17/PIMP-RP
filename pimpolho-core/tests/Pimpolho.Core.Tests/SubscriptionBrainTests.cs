@@ -68,6 +68,24 @@ public class SubscriptionBrainTests : IDisposable
         return (mind, new SubscriptionBrainFactory(mind));
     }
 
+    [Fact]
+    public async Task Depois_de_reiniciar_retoma_a_conversa_recente()
+    {
+        // Antes de reiniciar: uma troca guardada (no disco ou vinda da cópia do app).
+        new MemoryStore(Path.Combine(_dir.Path, "memoria.json")).RecordExchange("meu cachorro se chama Thor", "Que nome forte!");
+
+        var fake = new FakeClaude(Ok("sess-9", Reply("Lembro sim!")), Ok("sess-9", Reply("Beleza.")));
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+        var brain = factory.Create();
+        await brain.HandleAsync(new BrainTurn("lembra do meu cachorro?", null), new RecordingSink(), default);
+        await brain.HandleAsync(new BrainTurn("e aí", null), new RecordingSink(), default);
+
+        Assert.Contains("<conversa_recente>", fake.Messages[0]);
+        Assert.Contains("Thor", fake.Messages[0]);
+        Assert.DoesNotContain("<conversa_recente>", fake.Messages[1]);  // mesma conversa: não repete
+    }
+
     private static string Arg(List<string> args, string flag) => args[args.IndexOf(flag) + 1];
 
     [Fact]
@@ -85,8 +103,8 @@ public class SubscriptionBrainTests : IDisposable
         await brain.HandleAsync(new BrainTurn("vai dormir", null), sink, default);
 
         Assert.Single(fake.Starts);  // o mesmo processo respondeu as duas
-        Assert.Equal(["mostrar_emocao", "falar", "ir_ate", "mostrar_emocao", "falar", "fazer_acao"],
-            sink.Actions.Select(a => a.Name).ToArray());  // dormir já vai pra cama: sem ir_ate
+        Assert.Equal(["mostrar_emocao", "falar", "ir_ate", "backup", "mostrar_emocao", "falar", "fazer_acao", "backup"],
+            sink.Actions.Select(a => a.Name).ToArray());  // dormir já vai pra cama: sem ir_ate; backup no fim de cada turno
         Assert.Contains("<usuario>oi</usuario>", fake.Messages[0]);
         Assert.Contains("energia=80", fake.Messages[0]);
         Assert.Contains("<agora>", fake.Messages[0]);

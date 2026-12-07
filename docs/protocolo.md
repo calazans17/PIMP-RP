@@ -8,7 +8,7 @@ seção 3).
 
 | type | Campos | Quando |
 | --- | --- | --- |
-| `hello` | `token`, `client` | Logo que conecta. Obrigatório se o Core tiver `Token` configurado. |
+| `hello` | `token`, `client`, `backup` (opcional) | Logo que conecta. Obrigatório se o Core tiver `Token` configurado. `backup`: a cópia da memória que o app guardou (ver ação `backup`). |
 | `user_message` | `id`, `text`, `status` | O usuário escreveu pro Pimpolho. |
 | `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status`, `escuta` (opcional) | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). `escuta`: `palavra` (modo ouvinte: só vale se tiver o nome "Pimpolho") ou `conversa` (modo ouvinte logo depois de ele responder: só barulho é ignorado). |
 | `confirm` | `request_id`, `approved` | Resposta a um `confirm_request`. |
@@ -38,6 +38,7 @@ seção 3).
 | name | args | Nível | No Godot |
 | --- | --- | --- | --- |
 | `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
+| `backup` | `memoria` (lista de fatos), `conversa` (últimas trocas) | — | Não é ferramenta: o Core manda depois de cada resposta; o app guarda e devolve no `hello` (campo `backup`), pra memória sobreviver a um servidor que perdeu o disco. |
 | `comando_app` | `comando`: `ouvir_ligar`, `ouvir_desligar` ou `atualizar` | VERDE | Liga/desliga o modo ouvinte ou procura versão nova do app e reabre. |
 | `voz_audio` | `texto`, `audio` (WAV base64, opcional) | — | Não é ferramenta: o Core manda logo depois de um `falar` com `voz: "servidor"`, com a voz gerada pelo Piper. Sem `audio`, fica só o balão |
 | `mostrar_emocao` | `emocao`, `segundos?` (1–30) | VERDE | Expressão temporária |

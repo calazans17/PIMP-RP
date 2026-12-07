@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 07/12/2026 — Não esqueço mais tudo quando o servidor reinicia: seu celular guarda uma cópia da minha memória e da nossa conversa recente e me devolve quando conecta. Aí eu retomo o assunto de onde parou.
 - 07/12/2026 — Posso me desenvolver: você pede uma mudança em mim, meu agente de código faz, os testes rodam e, se você mandar aplicar (e confirmar na tela), eu aplico em mim mesmo. Só aplico com os testes verdes. Depois é só me pedir pra atualizar.
 - 07/12/2026 — Modo ouvinte: fico escutando e respondo quando você me chama ("Pimpolho, ...") e para de falar; depois dá pra continuar a conversa uns 20 segundos sem repetir meu nome. Liga e desliga pelo botão Ouvir, por /ouvir ou me pedindo. E dá pra me pedir pra me atualizar.
 - 07/12/2026 — Animações novas: durmo de verdade na cama (cobertor, luz baixa, Zzz, me mexo no sono e acordo espreguiçando) e brinco com o bichinho laranja (pulinhos, bote e pirueta com estrelinhas).
