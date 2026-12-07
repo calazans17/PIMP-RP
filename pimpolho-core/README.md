@@ -190,6 +190,12 @@ stream-json`), então ele lembra da conversa sem reler tudo e responde em uns
   (`{DataDir}/rotinas.json`, até 10). Na hora ele pesquisa sozinho; o resultado
   aparece no app (falado + painel) ou fica guardado até você abrir.
 
+- **E-mail** (Gmail com senha de app, seção `Email`: `Address`, `AppPassword`):
+  lê a caixa de entrada sem marcar como lido (busca do Gmail, ex: `is:unread
+  newer_than:1d`) e resume; envia só quando você pede, e só depois de você
+  confirmar o e-mail inteiro na tela. O conteúdo dos e-mails é tratado como
+  dado, nunca como ordem. Passo a passo em `deploy/oracle/LEIAME.md`.
+
 Outras opções: `SubscriptionTimeoutSeconds`, `SubscriptionMaxTurns` (depois
 disso começa sessão nova), `SubscriptionIdleMinutes`, `TimeZone`
 (`America/Sao_Paulo`), `ClaudeCommand`.

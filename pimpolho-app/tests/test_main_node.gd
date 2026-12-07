@@ -578,6 +578,14 @@ func _test_voice() -> void:
 	_check("...e ele volta pra IDLE", state_machine.current_state == PimpolhoState.State.IDLE)
 	_check("sem Core conectado, não manda áudio", chat.send_recording(stereo) == "")
 
+	var queued := client.send_user_message("oi", {})
+	_check("sem Core: mensagem digitada fica na fila (servidor acordando)", queued != "" and client.has_pending())
+	for i in PimpolhoBrainClient.MAX_PENDING:
+		client.send_user_message("mais %d" % i, {})
+	_check("fila tem limite", client.send_user_message("demais", {}) == "")
+	client.drop_pending()
+	_check("drop_pending esvazia a fila", not client.has_pending())
+
 	_check("headless: sem voz de TTS, fica só no balão", not voice.can_speak())
 	voice.speak("teste")  # não pode quebrar
 	chat._run_command("/voz off")

@@ -25,6 +25,8 @@ var voice: PimpolhoVoice
 var hud: CanvasLayer
 
 const MAX_TALK_SECONDS := 30.0
+## Quanto esperar o Core acordar com uma mensagem na fila.
+const WAKE_TIMEOUT := 90.0
 
 var _input: LineEdit
 var _send_button: Button
@@ -97,6 +99,25 @@ func _follow_keyboard() -> void:
 	_bar.offset_bottom = -20.0 - lift
 	_heard_label.offset_top = -150.0 - lift
 	_heard_label.offset_bottom = -108.0 - lift
+	_lift_world(lift)
+
+## Com o teclado aberto a barra sobe e ficava NA FRENTE do Pimpolho: sobe o
+## quarto junto (só o mundo; a UI fica onde está) até ele aparecer acima dela.
+func _lift_world(lift: float) -> void:
+	if pimpolho == null or not is_inside_tree():
+		return
+	var viewport := get_viewport()
+	var target := 0.0
+	if lift > 0.0:
+		var bar_top := viewport.get_visible_rect().size.y - 100.0 - lift
+		var feet := pimpolho.global_position.y + 30.0
+		target = maxf(feet - (bar_top - 24.0), 0.0)
+	var current := -viewport.canvas_transform.origin.y
+	var next := lerpf(current, target, 0.25)
+	if absf(next - target) < 0.5:
+		next = target
+	if next != current:
+		viewport.canvas_transform = Transform2D(0.0, Vector2(0.0, -next))
 
 # --- voz ---------------------------------------------------------------------
 
@@ -113,7 +134,8 @@ func start_talking() -> void:
 	if _talking or voice_recorder == null:
 		return
 	if not brain_client.is_connected_to_core():
-		show_speech("Tô sem meu cérebro agora (Core desligado).", 3.0)
+		brain_client.wake()
+		show_speech("Tô acordando meu cérebro... tenta falar de novo daqui a pouco.", 4.0)
 		return
 	if voice != null:
 		voice.stop()
@@ -195,12 +217,27 @@ func _submit(text: String = "") -> void:
 	if text.begins_with("/"):
 		_run_command(text)
 		return
-	if not brain_client.is_connected_to_core():
-		show_speech("Tô sem meu cérebro agora (Core desligado).", 3.0)
-		return
+	var offline := not brain_client.is_connected_to_core()
 	var id := brain_client.send_user_message(text, life_controller.get_status())
+	if id == "":
+		show_speech("Calma, ainda tô acordando meu cérebro...", 3.0)
+		return
 	brain_actions.begin_turn(id)
 	_input.release_focus()
+	if offline:
+		_wait_for_core(id)
+
+## Servidor grátis dorme e leva até ~1 min pra acordar: a mensagem fica na
+## fila do BrainClient. Se não conectar a tempo, avisa e desiste dela.
+func _wait_for_core(id: String) -> void:
+	show_speech("Peraí, tô acordando meu cérebro... já te respondo.", 6.0)
+	_status_label.text = "acordando..."
+	get_tree().create_timer(WAKE_TIMEOUT).timeout.connect(func():
+		if not brain_client.is_connected_to_core() and brain_client.has_pending():
+			brain_client.drop_pending()
+			brain_actions.end_turn(id)
+			show_speech("Não consegui acordar meu cérebro. Tenta de novo daqui a pouco?", 4.0)
+	)
 
 func _run_command(text: String) -> void:
 	var parts := text.split(" ", false)

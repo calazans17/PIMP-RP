@@ -33,6 +33,11 @@ builder.Services.AddSingleton<SessionHub>();
 // Avisos (resultado de rotinas e projetos): vão pro app se ele estiver aberto, senão esperam ele conectar.
 builder.Services.AddSingleton(sp => new NoticeBoard(Path.Combine(options.DataDir, "avisos"),
     sp.GetRequiredService<SessionHub>(), sp.GetRequiredService<ILogger<NoticeBoard>>()));
+// E-mail (Gmail com senha de app): Email__Address e Email__AppPassword.
+var emailOptions = builder.Configuration.GetSection("Email").Get<Pimpolho.Core.Email.EmailOptions>()
+    ?? new Pimpolho.Core.Email.EmailOptions();
+Pimpolho.Core.Email.IMailbox? mailbox = emailOptions.Enabled ? new Pimpolho.Core.Email.ImapMailbox(emailOptions) : null;
+if (mailbox is not null) builder.Services.AddSingleton(mailbox);
 // Rotinas (ex: vagas toda manhã) rodam com o Claude Code da assinatura.
 var routineStore = subscriptionToken is not null ? new RoutineStore(Path.Combine(options.DataDir, "rotinas.json")) : null;
 if (routineStore is not null)
@@ -50,13 +55,13 @@ builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
 builder.Services.AddHostedService<SpeechWarmup>();
 builder.Services.AddHostedService<AgentWorker>();
 var repoNames = agentOptions.Repos.Keys.Concat(agentOptions.GitHubRepos.Keys).Distinct().ToList();
-builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore));
+builder.Services.AddSingleton(sp => ToolCatalog.CreateDefault(sp.GetRequiredService<ProjectQueue>(), repoNames, routineStore, mailbox));
 builder.Services.AddSingleton(new MemoryStore(Path.Combine(options.DataDir, "memoria.json")));
 builder.Services.AddSingleton<IClaudeProcessFactory, ClaudeProcessFactory>();
 builder.Services.AddSingleton(sp => new SubscriptionMind(
     sp.GetRequiredService<IClaudeProcessFactory>(), sp.GetRequiredService<ToolExecutor>(), options,
     sp.GetRequiredService<MemoryStore>(), repoNames, sp.GetRequiredService<ILoggerFactory>().CreateLogger<SubscriptionMind>(),
-    routineStore));
+    routineStore, mailbox is not null));
 builder.Services.AddSingleton<ToolExecutor>();
 builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
@@ -71,6 +76,7 @@ app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent
     brain = brain.Name,
     stt = stt.Status,
     agent = agent.Enabled,
+    email = mailbox is not null,
     sessions = hub.Count,
     spent_today_usd = spend.SpentToday,
     daily_budget_usd = spend.DailyBudget,
@@ -108,6 +114,7 @@ app.Logger.LogInformation("Pimpolho Core {Version} — cérebro: {Brain}",
     CoreInfo.Version, app.Services.GetRequiredService<IBrainFactory>().Name);
 if (subscriptionToken is not null)
     app.Logger.LogInformation("Token da assinatura: {Token}", subscriptionToken);
+app.Logger.LogInformation("E-mail: {Email}", mailbox is null ? "desligado (sem Email__Address/Email__AppPassword)" : emailOptions.Address);
 
 app.Run();
 

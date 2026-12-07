@@ -60,6 +60,19 @@ Digite essa linha no chat do app. Pronto: o app passa a falar com o seu servidor
 Com ele, "Pimpolho, melhora tal coisa em você" vira um pull request no PIMP-RP pra você
 revisar, e "cria um site pra X" vira um repositório privado novo. Nada entra no main sem você.
 
+## E-mail (Gmail)
+
+1. Ligue a verificação em duas etapas: <https://myaccount.google.com/signinoptions/twosv>.
+2. Crie uma senha de app: <https://myaccount.google.com/apppasswords> (nome: Pimpolho).
+   São 16 letras; ela só serve pro e-mail e dá pra apagar quando quiser.
+3. O instalador pede o e-mail e essa senha. Se já instalou, ponha no `.env`:
+   `Email__Address=voce@gmail.com` e `Email__AppPassword=abcdefghijklmnop`, depois
+   `sudo docker compose up -d`.
+
+Aí: "tem algo importante no meu e-mail?", "o fulano respondeu?", "manda um e-mail pra ana@x.com
+dizendo que confirmo a reunião" (ele mostra o e-mail inteiro e você confirma antes de sair) e
+rotinas tipo "todo dia às 8h me resume os e-mails da noite".
+
 ## Dia a dia
 
 - **Atualizações**: a cada 15 min o servidor puxa o `main` e, se o Core mudou, reconstrói

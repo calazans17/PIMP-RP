@@ -33,6 +33,14 @@ var _retry_delay := 1.0
 var _retry_at := 0.0
 var _clock := 0.0
 var _next_id := 0
+## Mensagens digitadas com o Core fora do ar (ex: servidor grátis acordando,
+## o que leva até ~1 min): saem assim que a conexão abrir.
+var _pending: Array[String] = []
+const MAX_PENDING := 5
+## Quanto esperar o aperto de mão do WebSocket. O padrão do Godot (3 s) é
+## curto demais pra um servidor que está acordando: ele desistia e o app
+## ficava "sem Core".
+const HANDSHAKE_TIMEOUT := 75.0
 
 func _ready() -> void:
 	_load_config()
@@ -42,8 +50,27 @@ func _ready() -> void:
 func is_connected_to_core() -> bool:
 	return _socket.get_ready_state() == WebSocketPeer.STATE_OPEN
 
+func is_connecting() -> bool:
+	return _socket.get_ready_state() == WebSocketPeer.STATE_CONNECTING
+
+## Tem mensagem esperando a conexão abrir?
+func has_pending() -> bool:
+	return not _pending.is_empty()
+
+## Tenta conectar já (sem esperar a espera crescente), ex: quando a pessoa manda algo.
+func wake() -> void:
+	_retry_delay = 1.0
+	if autoconnect and _socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		_retry_at = 0.0
+		connect_to_core()
+
+## Desiste das mensagens que estavam esperando (ex: não conectou a tempo).
+func drop_pending() -> void:
+	_pending.clear()
+
 func connect_to_core() -> void:
 	_socket = WebSocketPeer.new()
+	_socket.set("handshake_timeout", HANDSHAKE_TIMEOUT)
 	_socket.inbound_buffer_size = 1 << 20
 	_socket.outbound_buffer_size = 4 << 20  # áudio de até 30 s
 	var err := _socket.connect_to_url(url)
@@ -59,13 +86,20 @@ func configure(new_url: String, new_token: String = token) -> void:
 	_retry_delay = 1.0
 	connect_to_core()
 
-## Manda uma fala do usuário. Devolve o id (pra casar com o "done"), ou "" se offline.
+## Manda uma fala do usuário. Devolve o id (pra casar com o "done"). Com o
+## Core fora do ar, guarda (até MAX_PENDING) e tenta conectar na hora;
+## devolve "" só se a fila estiver cheia.
 func send_user_message(text: String, status: Dictionary) -> String:
-	if not is_connected_to_core():
+	if not is_connected_to_core() and _pending.size() >= MAX_PENDING:
 		return ""
 	_next_id += 1
 	var id := "u%d" % _next_id
-	_send({"type": "user_message", "id": id, "text": text, "status": status})
+	var message := JSON.stringify({"type": "user_message", "id": id, "text": text, "status": status})
+	if is_connected_to_core():
+		_socket.send_text(message)
+	else:
+		_pending.append(message)
+		wake()
 	return id
 
 ## Manda uma fala gravada (PCM 16 bits mono, ver voice_packer.gd). O Core
@@ -97,6 +131,9 @@ func _process(delta: float) -> void:
 			_was_open = true
 			_retry_delay = 1.0
 			_send({"type": "hello", "token": token, "client": "godot"})
+			for message in _pending:
+				_socket.send_text(message)
+			_pending.clear()
 		while _socket.get_available_packet_count() > 0:
 			_handle(_socket.get_packet().get_string_from_utf8())
 	elif state == WebSocketPeer.STATE_CLOSED:
