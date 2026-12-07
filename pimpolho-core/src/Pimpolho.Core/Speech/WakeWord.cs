@@ -28,7 +28,7 @@ public static class WakeWord
     }
 
     private static readonly HashSet<string> Greetings =
-        ["oi", "ei", "eii", "o", "e", "ai", "ola", "hey", "opa", "fala", "alo", "psiu", "ow", "oww"];
+        ["oi", "ei", "eii", "ey", "they", "o", "e", "ai", "ola", "hey", "opa", "fala", "alo", "psiu", "ow", "oww"];
 
     /// <summary>
     /// Só chamou ("Pimpolho?", "Ei, Pimpolho!"), sem pedido: dá pra responder na hora,

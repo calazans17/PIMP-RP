@@ -34,6 +34,7 @@ public class WakeWordTests
     [InlineData("Pimpolho?")]
     [InlineData("Ei, Pimpolho!")]
     [InlineData("Oi Pim polho.")]
+    [InlineData("They Pimpolhos.")]  // o Whisper rápido ouviu assim o "Ei, Pimpolho!" no teste do CI
     public void So_chamou_pelo_nome(string text) => Assert.True(WakeWord.OnlyName(text));
 
     [Theory]
