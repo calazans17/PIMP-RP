@@ -12,7 +12,7 @@ class_name PimpolhoBrainActions
 signal speech(text: String, seconds: float)
 ## A voz desta fala vem do Core (Piper): a Voice não usa a voz do celular.
 ## Sai ANTES do speech.
-signal voice_expected
+signal voice_expected(parts: int)
 ## Áudio da fala gerado no Core (WAV).
 signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
@@ -37,6 +37,8 @@ const EMOTIONS := {
 var pimpolho: Node
 var state_machine: PimpolhoStateMachine
 var life_controller: PimpolhoLifeController
+## Pra boca não parar no meio: ele segue SPEAKING enquanto a voz ainda está falando.
+var voice: PimpolhoVoice
 
 var _speech_id := 0
 var _waiting_turn := ""
@@ -83,7 +85,7 @@ func apply(name: String, args: Dictionary) -> bool:
 		"falar":
 			var audio := str(args.get("audio", ""))
 			if audio != "" or str(args.get("voz", "")) == "servidor":
-				voice_expected.emit()
+				voice_expected.emit(int(args.get("partes", 1)))
 			if audio != "":
 				voice_audio.emit(Marshalls.base64_to_raw(audio))
 			_say(str(args.get("texto", "")))
@@ -92,9 +94,9 @@ func apply(name: String, args: Dictionary) -> bool:
 			# O texto já apareceu no balão; agora chega o áudio dele.
 			# Sem áudio (o Core não conseguiu gerar a tempo): fica só no balão. Não troca
 			# pra voz do celular, que é outra voz: o Pimpolho tem uma voz só.
+			# Sempre avisa (mesmo vazio): a voz conta quantos pedaços ainda faltam.
 			var wav := str(args.get("audio", ""))
-			if wav != "":
-				voice_audio.emit(Marshalls.base64_to_raw(wav))
+			voice_audio.emit(Marshalls.base64_to_raw(wav) if wav != "" else PackedByteArray())
 			return true
 		"mostrar_emocao":
 			var key := str(args.get("emocao", "")).to_lower()
@@ -137,7 +139,15 @@ func _say(text: String) -> void:
 	state_machine.change_state(PimpolhoState.State.SPEAKING)
 	_speech_id += 1
 	var my_id := _speech_id
+	_end_speaking_after(my_id, seconds)
+
+## Volta ao normal depois do tempo do texto, mas só quando a voz terminar de verdade.
+func _end_speaking_after(my_id: int, seconds: float) -> void:
 	get_tree().create_timer(seconds).timeout.connect(func():
-		if my_id == _speech_id and state_machine.current_state == PimpolhoState.State.SPEAKING:
-			state_machine.change_state(PimpolhoState.State.IDLE)
+		if my_id != _speech_id or state_machine.current_state != PimpolhoState.State.SPEAKING:
+			return
+		if voice != null and voice.is_busy():
+			_end_speaking_after(my_id, 0.3)
+			return
+		state_machine.change_state(PimpolhoState.State.IDLE)
 	)

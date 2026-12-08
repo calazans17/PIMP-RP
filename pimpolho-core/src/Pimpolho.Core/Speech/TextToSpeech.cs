@@ -60,7 +60,8 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
 
     private string[] BaseArgs() => options.UsesKokoro
         ? [options.KokoroScript, "--model", options.KokoroModel, "--voices", options.KokoroVoices,
-           "--voice", options.KokoroVoice, "--speed", options.KokoroSpeed.ToString(CultureInfo.InvariantCulture)]
+           "--voice", options.KokoroVoice, "--speed", options.KokoroSpeed.ToString(CultureInfo.InvariantCulture),
+            "--robo", options.KokoroRobo.ToString(CultureInfo.InvariantCulture)]
         : ["--model", options.VoiceModel,
            "--length_scale", options.VoiceLengthScale.ToString(CultureInfo.InvariantCulture)];
 
@@ -167,6 +168,7 @@ public sealed class PiperTextToSpeech(SpeechOptions options, ICommandRunner runn
 public static class VoiceChunks
 {
     private const int MaxChunk = 180;
+    private const int ShortSentence = 40;
 
     public static List<string> Split(string text)
     {
@@ -176,7 +178,9 @@ public static class VoiceChunks
         var chunks = new List<string>();
         foreach (var sentence in sentences)
         {
-            if (chunks.Count > 1 && chunks[^1].Length + 1 + sentence.Length <= MaxChunk)
+            // Uma frase por pedaço (o próximo fica pronto enquanto o atual toca, sem buraco
+            // no meio da fala); só frase curtinha gruda na seguinte.
+            if (chunks.Count > 1 && chunks[^1].Length < ShortSentence && chunks[^1].Length + 1 + sentence.Length <= MaxChunk)
                 chunks[^1] += " " + sentence;
             else
                 chunks.Add(sentence);

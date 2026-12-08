@@ -184,6 +184,13 @@ public class VoiceChunksTests
     }
 
     [Fact]
+    public void Frases_normais_saem_uma_por_pedaco()
+    {
+        var chunks = VoiceChunks.Split("Oi! Hoje eu aprendi uma coisa nova sobre os planetas. Saturno tem anéis de gelo e poeira. Muito legal, né?");
+        Assert.Equal(["Oi!", "Hoje eu aprendi uma coisa nova sobre os planetas.", "Saturno tem anéis de gelo e poeira. Muito legal, né?"], chunks);
+    }
+
+    [Fact]
     public void Pedaco_longo_nao_passa_do_limite()
     {
         var frase = new string('a', 100) + ".";

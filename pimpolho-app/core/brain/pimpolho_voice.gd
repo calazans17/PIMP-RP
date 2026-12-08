@@ -19,6 +19,9 @@ var voice_id := ""
 ## Efeito robótico na voz que vem do Core (/voz robo on|off). Desligado por padrão:
 ## o "pitch shift" do Godot deixa a voz metálica e embolada.
 var robot := false
+## Bipezinhos de robô (pique Eilik) antes de cada resposta: /voz bip on|off. Ligado por padrão.
+## Tocam enquanto o Core ainda gera o áudio, então não atrasam a fala.
+var beeps := true
 
 const ROBOT_BUS := "Robo"
 
@@ -26,6 +29,12 @@ var _player: AudioStreamPlayer
 var _queue: Array[AudioStreamWAV] = []
 ## A próxima fala já veio com áudio do Core: não usa a voz do celular.
 var _skip_next_tts := false
+## Pedaços de fala que o Core ainda vai mandar (cada "voz_audio" é um).
+var _pending_parts := 0
+var _pending_deadline := 0.0
+var _beep_style := 0
+## Se o Core sumir no meio, não fica "falando" pra sempre.
+const PENDING_TIMEOUT := 15.0
 
 func _ready() -> void:
 	var cfg := ConfigFile.new()
@@ -33,6 +42,7 @@ func _ready() -> void:
 		enabled = cfg.get_value("voice", "enabled", true)
 		# Chave nova: quem tinha o robô ligado (o padrão antigo) começa sem ele.
 		robot = cfg.get_value("voice", "robot_v2", false)
+		beeps = cfg.get_value("voice", "beeps", true)
 	_ensure_robot_bus()
 	_player = AudioStreamPlayer.new()
 	_player.bus = ROBOT_BUS if robot else "Master"
@@ -78,21 +88,82 @@ func speak_now(text: String) -> void:
 	_skip_next_tts = false
 	speak(text)
 
-## A próxima fala vem com áudio do Core: não usa a voz do celular pra ela.
-func expect_server_audio() -> void:
+## A próxima fala vem com áudio do Core (em `parts` pedaços): não usa a voz do celular pra
+## ela, e conta como "falando" até o último pedaço chegar e tocar (entre um pedaço e outro
+## o balão, a boca e o ouvido não podem achar que ele acabou: era isso que cortava a fala).
+func expect_server_audio(parts := 1) -> void:
 	_skip_next_tts = true
+	if beeps and enabled and not is_busy():
+		_play_stream(beep_stream(_beep_style))
+		_beep_style += 1
+	_pending_parts += maxi(parts, 1)
+	_pending_deadline = Time.get_ticks_msec() / 1000.0 + PENDING_TIMEOUT
+
+## Ainda tem fala tocando, na fila ou pra chegar do Core.
+func is_busy() -> bool:
+	return is_playing_audio() or not _queue.is_empty() \
+		or (_pending_parts > 0 and Time.get_ticks_msec() / 1000.0 < _pending_deadline)
 
 ## Toca a fala que o Core gerou (Google ou Piper; o tom já vem pronto de lá), no bus "Robo" se ligado.
 ## Falas seguidas (ex: "deixa eu ver" + a resposta) tocam em fila, na ordem.
 func play_wav(wav: PackedByteArray) -> void:
+	# Chegou um pedaço (mesmo vazio, quando a voz falhou no Core): um a menos pra esperar.
+	_pending_parts = maxi(_pending_parts - 1, 0)
+	_pending_deadline = Time.get_ticks_msec() / 1000.0 + PENDING_TIMEOUT
 	var stream := wav_from_bytes(wav)
 	if stream == null or not enabled:
 		return
+	_play_stream(stream)
+
+func _play_stream(stream: AudioStreamWAV) -> void:
 	if _player.playing:
 		_queue.append(stream)
 		return
 	_player.stream = stream
 	_player.play()
+
+func set_beeps(value: bool) -> void:
+	beeps = value
+	var cfg := ConfigFile.new()
+	cfg.load(CONFIG_PATH)
+	cfg.set_value("voice", "beeps", beeps)
+	cfg.save(CONFIG_PATH)
+
+## "Bip-bup" de robozinho feito em código (sem arquivo de som): 2 ou 3 notas curtas com
+## deslize de tom, onda quase senoidal com um toque quadrado (som de brinquedo eletrônico).
+static func beep_stream(style: int) -> AudioStreamWAV:
+	var rate := 22050
+	var patterns := [
+		[[880.0, 1320.0, 0.07], [1320.0, 1760.0, 0.09]],                   # sobe: "bip-biu!"
+		[[1200.0, 900.0, 0.06], [1500.0, 1500.0, 0.05], [1100.0, 1650.0, 0.08]],  # "bup-bi-biu"
+		[[1000.0, 1000.0, 0.05], [1400.0, 1000.0, 0.1]],                   # "bi-buu"
+		[[1600.0, 1200.0, 0.05], [1000.0, 1800.0, 0.1]],                   # "piu-biiu?"
+	]
+	var notes: Array = patterns[posmod(style, patterns.size())]
+	var data := PackedByteArray()
+	var phase := 0.0
+	for note in notes:
+		var count := int(note[2] * rate)
+		for i in count:
+			var k := float(i) / count
+			var freq: float = lerpf(note[0], note[1], k)
+			phase += TAU * freq / rate
+			var wave := sin(phase) * 0.8 + signf(sin(phase)) * 0.2
+			var env := minf(1.0, minf(k * 12.0, (1.0 - k) * 8.0))
+			data.append_array(_s16(wave * env * 0.32))
+		for i in int(0.025 * rate):  # respiro entre as notas
+			data.append_array(_s16(0.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream
+
+static func _s16(value: float) -> PackedByteArray:
+	var b := PackedByteArray()
+	b.resize(2)
+	b.encode_s16(0, int(clampf(value, -1.0, 1.0) * 32767.0))
+	return b
 
 func _on_player_finished() -> void:
 	if not _queue.is_empty():
@@ -105,6 +176,7 @@ func is_playing_audio() -> bool:
 ## Para tudo (ex: a pessoa começou a falar ou mandou outra mensagem).
 func stop() -> void:
 	_queue.clear()
+	_pending_parts = 0
 	if _player != null:
 		_player.stop()
 	if voice_id != "":

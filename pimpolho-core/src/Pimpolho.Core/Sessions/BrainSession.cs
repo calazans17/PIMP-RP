@@ -212,8 +212,10 @@ public sealed class BrainSession(
             await SendAsync(OutboundMessage.Action(replyTo, name, args), ct);
             return;
         }
+        var chunks = VoiceChunks.Split(text);
         var marked = (JsonObject)args.DeepClone();
         marked["voz"] = "servidor";
+        marked["partes"] = chunks.Count;  // o app segue "falando" até o último pedaço
         await SendAsync(OutboundMessage.Action(replyTo, name, marked), ct);
 
         // Em fila: cada fala espera a anterior, pra os áudios chegarem na ordem.
@@ -223,7 +225,7 @@ public sealed class BrainSession(
         {
             try { await previous; } catch (Exception) { }
             // Um "voz_audio" por pedaço: a 1ª frase já toca enquanto o resto é gerado.
-            foreach (var chunk in VoiceChunks.Split(text))
+            foreach (var chunk in chunks)
             {
                 var voice = new JsonObject { ["texto"] = chunk };
                 try

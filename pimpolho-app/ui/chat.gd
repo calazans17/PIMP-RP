@@ -10,6 +10,7 @@ extends CanvasLayer
 ## Comandos digitados (não vão pro cérebro):
 ##   /core ws://IP:5080/ws [token]   troca o endereço do Core (ex: celular -> PC)
 ##   /voz on | off                   liga/desliga a voz dele (o balão continua)
+##   /voz bip on | off               bipezinhos de robô antes de falar
 ##   /reserva wss://... [token]      servidor reserva (se o principal cair, usa ele)
 ##   /servidor auto|pc|nuvem         automático, só o principal (PC) ou só a reserva
 ##   /reset                          começa a conversa do zero
@@ -127,6 +128,7 @@ func setup() -> void:
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
 	if voice != null:
+		brain_actions.voice = voice
 		brain_actions.voice_expected.connect(voice.expect_server_audio)
 		brain_actions.voice_audio.connect(voice.play_wav)
 		brain_actions.speech.connect(func(text, _s): voice.speak(text))
@@ -341,7 +343,7 @@ func _update_listener() -> void:
 	# Esperar a transcrição NÃO fecha o ouvido: senão, depois de qualquer conversa na
 	# sala, ele ficava uns segundos surdo e perdia o "Pimpolho" que vinha logo depois.
 	var busy := _talking or (brain_actions != null and brain_actions.is_waiting()) \
-		or (voice != null and voice.is_playing_audio()) or DisplayServer.tts_is_speaking()
+		or (voice != null and voice.is_busy()) or DisplayServer.tts_is_speaking()
 	if busy:
 		_quiet_since = now
 		if in_conversation():
@@ -471,6 +473,10 @@ func _run_command(text: String) -> void:
 		"/voz":
 			if voice == null:
 				return
+			if parts.size() > 1 and parts[1] == "bip":
+				voice.set_beeps(parts.size() < 3 or parts[2] != "off")
+				show_speech("Bipezinhos %s." % ("ligados" if voice.beeps else "desligados"), 2.5)
+				return
 			if parts.size() > 1 and parts[1] == "robo":
 				voice.set_robot(parts.size() < 3 or parts[2] != "off")
 				show_speech("Efeito robô %s." % ("ligado" if voice.robot else "desligado"), 2.5)
@@ -509,7 +515,7 @@ func _run_command(text: String) -> void:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/voz bip on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
 
 # ---------------------------------------------------------------------------
 # Alarmes, timers e lembretes
@@ -632,9 +638,18 @@ func show_speech(text: String, seconds: float) -> void:
 	_bubble.visible = true
 	_bubble_id += 1
 	var my_id := _bubble_id
-	get_tree().create_timer(seconds + 1.0).timeout.connect(func():
-		if my_id == _bubble_id:
-			_bubble.visible = false
+	_hide_bubble_after(my_id, seconds + 1.0)
+
+## Some depois do tempo de leitura, mas nunca com ele ainda falando (a fala comprida
+## sumia do balão no meio).
+func _hide_bubble_after(my_id: int, seconds: float) -> void:
+	get_tree().create_timer(seconds).timeout.connect(func():
+		if my_id != _bubble_id:
+			return
+		if voice != null and voice.is_busy():
+			_hide_bubble_after(my_id, 0.8)
+			return
+		_bubble.visible = false
 	)
 
 func show_panel(title: String, text: String) -> void:

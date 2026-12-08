@@ -144,9 +144,10 @@ public class KokoroVoiceTests : IDisposable
         Assert.Equal(options.KokoroCommand, runner.Command);
         Assert.Equal(options.KokoroScript, runner.Args[0]);
         Assert.Equal("pf_dora", runner.Args[runner.Args.ToList().IndexOf("--voice") + 1]);
-        Assert.Equal("0.82", runner.Args[runner.Args.ToList().IndexOf("--speed") + 1]);
+        Assert.Equal("0.7", runner.Args[runner.Args.ToList().IndexOf("--speed") + 1]);
+        Assert.Equal("0.55", runner.Args[runner.Args.ToList().IndexOf("--robo") + 1]);  // pique robozinho
         Assert.NotNull(wav);
-        Assert.Equal((int)Math.Round(24000 * 1.12), BitConverter.ToInt32(wav, 24));  // tom: mais agudo, sem distorcer
+        Assert.Equal((int)Math.Round(24000 * 1.3), BitConverter.ToInt32(wav, 24));  // tom: mais agudo, sem distorcer
     }
 
     [Fact]
