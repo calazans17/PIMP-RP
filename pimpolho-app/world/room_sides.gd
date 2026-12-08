@@ -5,7 +5,7 @@ class_name PimpolhoRoomSides
 ## da parede a cada 32 px, rodapé, tábuas de 36 px com emendas espalhadas.
 
 const ROOM_WIDTH := 720.0
-const SIDE := 760.0
+const SIDE := 1200.0
 const BOTTOM := 2800.0
 
 const TOP_BAND := Color8(38, 43, 72)

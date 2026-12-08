@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 08/12/2026 — Tela deitada arrumada: mostro meu quarto inteiro (antes cortava a janela no meio) com os botões no tamanho normal, e voltar em pé fica certinho.
 - 08/12/2026 — Voz natural de novo (sem o metálico), um pouco mais aguda, e bipezinhos de robô antes de falar (/voz bip off desliga). E falo mais fluido: não corto mais a fala no meio, o balão fica até eu terminar.
 - 07/12/2026 — Acabou o chiado ao abrir o microfone: eu tocava o seu microfone no alto-falante sem querer (microfonia).
 - 07/12/2026 — Ouço bem mais rápido: entendo um trecho curto de fala em bem menos tempo. No modo ouvinte não fico mais surdo enquanto penso se era comigo, e se você só me chamar ("Pimpolho?") eu já respondo na hora.

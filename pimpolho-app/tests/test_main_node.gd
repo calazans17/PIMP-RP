@@ -847,21 +847,27 @@ func _test_screen_layout() -> void:
 	_check("deitado: altura fixa e largura da tela", tablet["landscape"]
 		and _approx(vis.y, PimpolhoScreenLayout.LANDSCAPE_HEIGHT) and _approx(vis.x, PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 1.6))
 	var off: Vector2 = tablet["offset"]
-	_check("deitado: quarto centralizado e mostrando a parte de baixo",
-		_approx(off.x, (vis.x - 720.0) / 2.0, 1.0) and _approx(off.y, -PimpolhoScreenLayout.LANDSCAPE_TOP))
-	_check("deitado: o chão inteiro (até 1280) cabe na tela",
-		_approx(PimpolhoScreenLayout.LANDSCAPE_TOP + PimpolhoScreenLayout.LANDSCAPE_HEIGHT, 1280.0, 1.0) or
-		PimpolhoScreenLayout.LANDSCAPE_TOP + PimpolhoScreenLayout.LANDSCAPE_HEIGHT >= 1280.0)
+	var room_scale: float = tablet["scale"]
+	_check("deitado: quarto centralizado, sem cortar o topo",
+		_approx(off.x, (vis.x - 720.0 * room_scale) / 2.0, 1.0) and off.y == 0.0)
+	_check("deitado: o quarto inteiro (1280 de altura) cabe na tela", _approx(1280.0 * room_scale, vis.y, 1.0))
 	_check("deitado: as laterais desenhadas cobrem a sobra até 21:9",
-		(PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 21.0 / 9.0 - 720.0) / 2.0 <= PimpolhoRoomSides.SIDE)
+		(PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 21.0 / 9.0 / room_scale - 720.0) / 2.0 <= PimpolhoRoomSides.SIDE)
 
 	var layout: PimpolhoScreenLayout = room.screen_layout
 	_check("room tem o layout de tela", layout != null and room.chat.screen_layout == layout)
 	layout.apply(Vector2(1280, 800))
-	_check("aplicar deitado move o mundo", layout.landscape and layout.view_offset.y < 0.0
-		and room.get_viewport().canvas_transform.origin == layout.view_offset)
+	_check("aplicar deitado centraliza o quarto inteiro", layout.landscape and layout.view_offset.x > 0.0
+		and layout.view_offset.y == 0.0
+		and room.get_viewport().canvas_transform.origin == layout.view_offset
+		and _approx(room.get_viewport().canvas_transform.get_scale().x, layout.view_scale))
+	room.chat._lift_world(0.0)
+	_check("deitado: o chat não desfaz o tamanho do quarto",
+		_approx(room.get_viewport().canvas_transform.get_scale().x, layout.view_scale))
 	layout.apply(Vector2(720, 1280))
-	_check("voltar em pé zera o deslocamento", not layout.landscape and layout.view_offset == Vector2.ZERO)
+	room.chat._lift_world(0.0)
+	_check("voltar em pé zera o deslocamento e o tamanho", not layout.landscape and layout.view_offset == Vector2.ZERO
+		and room.get_viewport().canvas_transform == Transform2D.IDENTITY)
 
 	var sides = room.get_node_or_null("Background/Sides")
 	_check("laterais do quarto com a decoração nerd", sides != null and sides.get_child_count() == 2)

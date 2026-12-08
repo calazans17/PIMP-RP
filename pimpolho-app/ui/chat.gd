@@ -186,19 +186,21 @@ func _lift_world(lift: float) -> void:
 	if pimpolho == null or not is_inside_tree():
 		return
 	var viewport := get_viewport()
-	# Tela deitada: o mundo já está deslocado (ver world/screen_layout.gd); a subida soma a isso.
+	# Tela deitada: o mundo já está deslocado e menor (ver world/screen_layout.gd); a subida soma a isso.
 	var base := screen_layout.view_offset if screen_layout != null else Vector2.ZERO
+	var scale := screen_layout.view_scale if screen_layout != null else 1.0
 	var target := 0.0
 	if lift > 0.0:
 		var bar_top := viewport.get_visible_rect().size.y - 100.0 - lift
-		var feet := pimpolho.global_position.y + base.y + 30.0
+		var feet := (pimpolho.global_position.y + 30.0) * scale + base.y
 		target = maxf(feet - (bar_top - 24.0), 0.0)
 	var current := base.y - viewport.canvas_transform.origin.y
 	var next := lerpf(current, target, 0.25)
 	if absf(next - target) < 0.5:
 		next = target
-	if next != current or viewport.canvas_transform.origin.x != base.x:
-		viewport.canvas_transform = Transform2D(0.0, base + Vector2(0.0, -next))
+	var wanted := Transform2D(0.0, Vector2(scale, scale), 0.0, base + Vector2(0.0, -next))
+	if viewport.canvas_transform != wanted:
+		viewport.canvas_transform = wanted
 
 # --- voz ---------------------------------------------------------------------
 
