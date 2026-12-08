@@ -652,6 +652,34 @@ func yawn() -> void:
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	suggest_emotion_temporarily(PimpolhoEmotion.Emotion.SLEEPY, 1.2)
 
+## Susto (palma, estalo, barulho alto): dá um pulinho pra trás, encolhe e faz cara de assustado.
+func startle() -> void:
+	if _is_sleeping_pose:
+		return
+	_react_jump(-26.0, Vector2(0.9, 1.12), 0.12)
+	suggest_emotion_temporarily(PimpolhoEmotion.Emotion.SCARED, 1.4)
+
+## Pulinho feliz (duas palmas, carinho): pula, achata na volta e sorri.
+func hop() -> void:
+	if _is_sleeping_pose:
+		return
+	_react_jump(-34.0, Vector2(1.12, 0.88), 0.18)
+	suggest_emotion_temporarily(PimpolhoEmotion.Emotion.HAPPY, 1.6)
+
+func _react_jump(height: float, squash: Vector2, up_time: float) -> void:
+	if _is_walking:
+		return  # o balanço de andar mexe nas mesmas propriedades
+	if _float_tween != null and _float_tween.is_valid():
+		_float_tween.kill()
+	var jump := create_tween()
+	jump.tween_property(sprite, "position:y", _base_sprite_y + height, up_time)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	jump.tween_property(sprite, "position:y", _base_sprite_y, up_time * 1.4)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	jump.tween_property(sprite, "scale", squash, 0.07)
+	jump.tween_property(sprite, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	jump.finished.connect(_start_float_loop)
+
 ## Muda a expressão por `duration` segundos e depois volta pra que estava
 ## antes — desde que ninguém tenha mudado a expressão de novo nesse meio
 ## tempo (troca manual, outra sugestão, ou uma troca de estado). Como

@@ -731,9 +731,28 @@ func _test_listener() -> void:
 	var seconds: float = got[0].size() / 2.0 / 16000.0 if got.size() == 1 else 0.0
 	_check("ouvinte: trecho tem a fala inteira (+ um pouco de antes e o silêncio)", seconds > 1.5 and seconds < 2.6)
 
+	var claps := [0]
+	listener.clap.connect(func(): claps[0] += 1)
 	listener.feed(_tone(0.1, 0.4), 16000.0)  # estalo
 	listener.feed(_tone(1.5, 0.001), 16000.0)
 	_check("ouvinte: estalo curto não vira fala", got.size() == 1)
+	_check("ouvinte: estalo alto e curto vira palma", claps[0] == 1)
+
+	# Interromper: enquanto ele fala (pausado), só o eco dele não conta; gente falando alto, sim.
+	var talker := PimpolhoListener.new()
+	add_child(talker)
+	var barges := [0]
+	var talk_got := []
+	talker.barged_in.connect(func(): barges[0] += 1)
+	talker.utterance.connect(func(pcm): talk_got.append(pcm))
+	talker.paused = true
+	talker.feed(_tone(2.0, 0.05), 16000.0)  # eco da voz dele
+	_check("interromper: o eco da própria voz não interrompe", barges[0] == 0 and not talker.is_speaking())
+	talker.feed(_tone(0.5, 0.4), 16000.0)  # alguém fala bem mais alto
+	_check("interromper: falar alto por cima dele interrompe", barges[0] == 1 and talker.barged and not talker.paused)
+	talker.feed(_tone(1.0, 0.001), 16000.0)
+	_check("interromper: o que a pessoa falou vira um trecho normal", talk_got.size() == 1 and not talker.barged)
+	talker.queue_free()
 
 	listener.feed(_tone(0.3, 0.3), 16000.0)
 	listener.paused = true  # ele começou a falar: descarta o que estava ouvindo
@@ -757,6 +776,15 @@ func _test_listener() -> void:
 	_check("ouvinte: depois da resposta abre a janela de conversa", chat.in_conversation() and not actions.is_waiting())
 	chat.listener.enabled = false
 	_check("ouvinte: status leva o modo ouvinte", chat._status().has("ouvinte"))
+	chat._on_clap()
+	chat._on_clap()
+	_check("duas palmas: ele atende (pulinho + 'me chamou?')", "chamou" in chat.bubble_text() and chat.in_conversation())
+	chat.voice.expect_server_audio(2)
+	chat.poke_pimpolho()
+	_check("tocar nele enquanto fala: ele para", not chat.voice.is_busy())
+	_check("o Pimpolho fica embaixo do dedo quando toca nele",
+		chat._is_on_pimpolho(room.pimpolho.get_global_transform_with_canvas().origin + Vector2(0, -40))
+		and not chat._is_on_pimpolho(Vector2(5, 5)))
 
 	# Cópia da memória: o Core manda "backup" (não vira ação no Pimpolho) e o app devolve no hello.
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.BACKUP_PATH))

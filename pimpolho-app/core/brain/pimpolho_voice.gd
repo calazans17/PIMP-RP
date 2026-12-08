@@ -122,6 +122,12 @@ func _play_stream(stream: AudioStreamWAV) -> void:
 	_player.stream = stream
 	_player.play()
 
+## Um bipezinho avulso (ex: entendeu que é com ele, tocaram nele). Respeita /voz bip off.
+func beep() -> void:
+	if beeps and enabled and not is_busy():
+		_play_stream(beep_stream(_beep_style))
+		_beep_style += 1
+
 func set_beeps(value: bool) -> void:
 	beeps = value
 	var cfg := ConfigFile.new()

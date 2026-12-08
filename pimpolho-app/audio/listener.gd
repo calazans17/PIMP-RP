@@ -12,10 +12,20 @@ extends Node
 ##
 ## `paused`: enquanto o Pimpolho fala ou pensa, o ouvido descarta o que chega,
 ## pra ele não "ouvir a si mesmo" pelo alto-falante.
+##
+## `barge_in` (interromper): enquanto ele FALA, o ouvido segue medindo o volume. O eco
+## da própria voz vira a referência; se alguém falar bem mais alto que esse eco por um
+## instante, sai `barged_in` (o chat cala ele) e o trecho segue sendo gravado normal.
+##
+## Palma/estalo: barulho alto e curtinho (curto demais pra ser fala) sai como `clap`.
 
 signal utterance(pcm: PackedByteArray)
 signal speaking_changed(speaking: bool)
 signal enabled_changed(on: bool)
+## Alguém começou a falar por cima dele (ver `barge_in`).
+signal barged_in
+## Palma, estalo ou batida: alto e curtinho.
+signal clap
 
 const BUS := "Escuta"
 const TARGET_RATE := 16000
@@ -27,8 +37,22 @@ const PRE_ROLL := 0.35         # guarda um pouquinho de antes (não corta o "Pim
 const MIN_SPEECH := 0.4        # trecho mais curto que isso é barulho
 const MAX_SPEECH := 15.0
 const MIN_THRESHOLD := 0.012
+## Interromper: mais alto que o eco dele x BARGE_FACTOR (e que BARGE_MIN) por BARGE_CHUNKS seguidos.
+const BARGE_FACTOR := 3.0
+const BARGE_MIN := 0.06
+const BARGE_CHUNKS := 10      # ~200 ms
+## Primeiros ~400 ms da fala dele: só aprende o eco, não interrompe (senão o próprio
+## começo da fala dele contaria como "alguém falando").
+const BARGE_WARMUP := 20
+## Palma: pico bem alto e o trecho todo curtinho.
+const CLAP_PEAK := 0.3
+const CLAP_MAX := 0.3         # segundos de "som" no máximo
 
 var enabled := false
+## Ligado pelo chat enquanto o áudio da fala dele está tocando.
+var barge_in := false
+## Este trecho começou interrompendo a fala dele (o chat não pausa o ouvido até acabar).
+var barged := false
 var paused := false:
 	set(value):
 		if value and not paused:
@@ -46,6 +70,10 @@ var _speaking := false
 var _loud_chunks := 0
 var _silence := 0.0
 var _voiced := 0.0
+var _peak := 0.0
+var _echo := 0.0
+var _barge_chunks := 0
+var _echo_chunks := 0
 
 func _ready() -> void:
 	_mix_rate = AudioServer.get_mix_rate()
@@ -110,7 +138,7 @@ func _process(_delta: float) -> void:
 	if available <= 0:
 		return
 	var frames := _capture.get_buffer(available)
-	if paused:
+	if paused and not barge_in:
 		return
 	feed(frames, _mix_rate)
 
@@ -127,11 +155,17 @@ func feed(frames: PackedVector2Array, mix_rate: float) -> void:
 
 func _on_chunk(chunk: PackedFloat32Array) -> void:
 	var sum := 0.0
+	var peak := 0.0
 	for s in chunk:
 		sum += s * s
+		peak = maxf(peak, absf(s))
 	var rms := sqrt(sum / max(chunk.size(), 1))
 	var threshold := maxf(MIN_THRESHOLD, _noise_floor * 3.0)
 	var seconds := chunk.size() / _mix_rate
+	if paused:
+		_watch_barge_in(chunk, rms)
+		return
+	_peak = maxf(_peak, peak)
 
 	if not _speaking:
 		_pre_roll.append_array(chunk)
@@ -162,10 +196,42 @@ func _on_chunk(chunk: PackedFloat32Array) -> void:
 	if _silence >= END_SILENCE or total >= MAX_SPEECH:
 		var voiced := _voiced
 		var samples := _segment
+		var loudest := _peak
 		_reset()
 		speaking_changed.emit(false)
 		if voiced >= MIN_SPEECH:
 			utterance.emit(to_pcm16_16k(samples, _mix_rate))
+		elif loudest >= CLAP_PEAK and voiced <= CLAP_MAX:
+			clap.emit()
+
+## Ele está falando: o que o microfone pega é quase tudo eco da voz dele. Aprende esse
+## nível e, se vier algo bem mais alto por ~200 ms, é gente falando por cima.
+func _watch_barge_in(chunk: PackedFloat32Array, rms: float) -> void:
+	_pre_roll.append_array(chunk)
+	var keep := int(PRE_ROLL * 2.0 * _mix_rate)
+	if _pre_roll.size() > keep:
+		_pre_roll = _pre_roll.slice(_pre_roll.size() - keep)
+	_echo_chunks += 1
+	if _echo_chunks <= BARGE_WARMUP:
+		_echo = maxf(_echo, rms)
+		return
+	var limit := maxf(BARGE_MIN, _echo * BARGE_FACTOR)
+	if rms > limit:
+		_barge_chunks += 1
+		if _barge_chunks >= BARGE_CHUNKS:
+			_barge_chunks = 0
+			barged = true
+			paused = false
+			_speaking = true
+			_segment = _pre_roll.duplicate()
+			_silence = 0.0
+			_voiced = BARGE_CHUNKS * chunk.size() / _mix_rate
+			barged_in.emit()
+			speaking_changed.emit(true)
+	else:
+		_barge_chunks = 0
+		# Eco sobe rápido e desce devagar (pega os picos da voz dele, não só a média).
+		_echo = lerpf(_echo, rms, 0.3 if rms > _echo else 0.02)
 
 func _reset() -> void:
 	var was_speaking := _speaking
@@ -173,6 +239,11 @@ func _reset() -> void:
 	_loud_chunks = 0
 	_silence = 0.0
 	_voiced = 0.0
+	_peak = 0.0
+	_barge_chunks = 0
+	_echo = 0.0
+	_echo_chunks = 0
+	barged = false
 	_segment = PackedFloat32Array()
 	_pre_roll = PackedFloat32Array()
 	_chunk = PackedFloat32Array()

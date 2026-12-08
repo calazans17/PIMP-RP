@@ -44,6 +44,8 @@ const MAX_TALK_SECONDS := 30.0
 const CONVERSATION_SECONDS := 20.0
 ## Espera depois que ele termina de falar antes de voltar a ouvir (eco da sala).
 const ECHO_COOLDOWN := 0.6
+## Duas palmas dentro disso = chamou ele.
+const CLAP_WINDOW := 0.8
 ## Quanto esperar o Core acordar com uma mensagem na fila.
 const WAKE_TIMEOUT := 90.0
 
@@ -78,6 +80,9 @@ var listener: PimpolhoListener
 var _listen_button: Button
 ## Trechos do modo ouvinte esperando o Core transcrever (o ouvido segue aberto enquanto isso).
 var _listen_ids: Array[String] = []
+var _last_clap := -10.0
+var _last_tap_ms := -1000
+var _clap_id := 0
 var _conversation_until := 0.0
 var _quiet_since := 0.0
 var _reopen_when_ready := false
@@ -127,6 +132,8 @@ func setup() -> void:
 	listener.utterance.connect(_on_utterance)
 	listener.enabled_changed.connect(func(_on): _update_listen_button())
 	listener.speaking_changed.connect(func(_on): _update_listen_button())
+	listener.barged_in.connect(_on_barged_in)
+	listener.clap.connect(_on_clap)
 	_update_listen_button()
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
@@ -354,7 +361,9 @@ func _update_listener() -> void:
 		_quiet_since = now
 		if in_conversation():
 			_conversation_until = now + CONVERSATION_SECONDS
-	listener.paused = busy or now - _quiet_since < ECHO_COOLDOWN
+	# Começou interrompendo a fala dele: o ouvido fica aberto até o trecho acabar.
+	listener.paused = (busy or now - _quiet_since < ECHO_COOLDOWN) and not listener.barged
+	listener.barge_in = voice != null and voice.is_playing_audio() and not listener.barged
 
 func _on_utterance(pcm: PackedByteArray) -> void:
 	if not brain_client.is_connected_to_core():
@@ -372,12 +381,64 @@ func _on_transcript(id: String, text: String) -> void:
 		_listen_ids.erase(id)
 		if voice != null:
 			voice.stop()
+			voice.beep()  # "entendi, é comigo": retorno na hora, antes do cérebro responder
 		brain_actions.begin_turn(id)
 
 func _on_turn_finished(id: String) -> void:
 	_listen_ids.erase(id)
 	if listener != null and listener.enabled:
 		_conversation_until = Time.get_ticks_msec() / 1000.0 + CONVERSATION_SECONDS
+
+## Falaram por cima dele: cala na hora e escuta (o trecho segue gravando no ouvido).
+func _on_barged_in() -> void:
+	if voice != null:
+		voice.stop()
+	DisplayServer.tts_stop()
+	_conversation_until = Time.get_ticks_msec() / 1000.0 + CONVERSATION_SECONDS
+	if state_machine != null and state_machine.current_state == PimpolhoState.State.SPEAKING:
+		state_machine.change_state(PimpolhoState.State.LISTENING)
+
+## Palma: uma assusta; duas seguidinhas (até CLAP_WINDOW) é chamado, ele pula feliz.
+func _on_clap() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_clap <= CLAP_WINDOW:
+		_last_clap = -10.0
+		_clap_id += 1
+		if pimpolho != null:
+			pimpolho.hop()
+		if voice != null:
+			voice.beep()
+		show_speech("Oi! Me chamou?", 2.5)
+		_conversation_until = now + CONVERSATION_SECONDS
+		return
+	_last_clap = now
+	_clap_id += 1
+	var my_id := _clap_id
+	get_tree().create_timer(CLAP_WINDOW).timeout.connect(func():
+		if my_id == _clap_id and pimpolho != null:
+			pimpolho.startle()
+	)
+
+## Tocou no Pimpolho: falando, ele para; quieto, dá um pulinho feliz.
+func poke_pimpolho() -> void:
+	if voice != null and voice.is_busy():
+		voice.stop()
+		DisplayServer.tts_stop()
+		_bubble.visible = false
+		if state_machine != null and state_machine.current_state == PimpolhoState.State.SPEAKING:
+			state_machine.change_state(PimpolhoState.State.IDLE)
+		return
+	if pimpolho != null:
+		pimpolho.hop()
+	if voice != null:
+		voice.beep()
+
+func _is_on_pimpolho(screen_pos: Vector2) -> bool:
+	if pimpolho == null:
+		return false
+	var at := pimpolho.get_global_transform_with_canvas().origin
+	var scale := screen_layout.view_scale if screen_layout != null else 1.0
+	return absf(screen_pos.x - at.x) < 80.0 * scale and screen_pos.y > at.y - 130.0 * scale and screen_pos.y < at.y + 60.0 * scale
 
 func set_listening_mode(on: bool) -> void:
 	if listener == null:
@@ -559,9 +620,17 @@ func _on_ring_finished() -> void:
 
 ## Tocou na tela: para o bipe (o balão continua). (_input já é o nome da caixa de texto.)
 func _unhandled_input(event: InputEvent) -> void:
-	if is_ringing() and ((event is InputEventScreenTouch and event.pressed)
-			or (event is InputEventMouseButton and event.pressed)):
+	var tapped: bool = (event is InputEventScreenTouch and event.pressed) \
+		or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+	# No celular um toque chega duas vezes (toque + clique emulado): conta uma só.
+	var now := Time.get_ticks_msec()
+	if not tapped or now - _last_tap_ms < 250:
+		return
+	_last_tap_ms = now
+	if is_ringing():
 		stop_ringing()
+	elif _is_on_pimpolho(event.position):
+		poke_pimpolho()
 
 ## Bipe de despertador gerado em código (três toques curtos), sem arquivo de áudio.
 static func beep_stream() -> AudioStreamWAV:
