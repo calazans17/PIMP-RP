@@ -98,13 +98,23 @@ func has_pending() -> bool:
 ## Tenta conectar já (sem esperar a espera crescente), ex: quando a pessoa manda algo.
 func wake() -> void:
 	_retry_delay = 1.0
-	if autoconnect and _socket.get_ready_state() == WebSocketPeer.STATE_CLOSED:
-		if _was_open:  # a queda ainda não foi vista pelo _process: registra antes de trocar o socket
-			_was_open = false
-			brain_name = ""
-			connection_changed.emit(false, "")
-		_retry_at = 0.0
-		connect_to_core()
+	if not autoconnect:
+		return
+	var state := _socket.get_ready_state()
+	if state == WebSocketPeer.STATE_OPEN:
+		return
+	if state == WebSocketPeer.STATE_CONNECTING:
+		# Tentativa travada (ex: PC desligado sem recusar, Tailscale sem resposta):
+		# aborta e tenta de novo já, em vez de esperar o timeout de 20/75 s.
+		_socket.close()
+		_socket = WebSocketPeer.new()
+		_attempting = false
+	if _was_open:  # a queda ainda não foi vista pelo _process: registra antes de trocar o socket
+		_was_open = false
+		brain_name = ""
+		connection_changed.emit(false, "")
+	_retry_at = 0.0
+	connect_to_core()
 
 ## Desiste das mensagens que estavam esperando (ex: não conectou a tempo).
 func drop_pending() -> void:
