@@ -581,7 +581,9 @@ public static class SubscriptionPrompt
           ouvinte: o app escuta direto e você responde quando ouvir seu nome) ou parar de escutar;
           atualizar quando ele pedir pra você se atualizar (o app procura versão nova e reabre);
           servidor_reserva quando ele disser que vai desligar o PC (ou pedir pra usar a nuvem),
-          servidor_principal pra usar só o PC de casa, servidor_auto pra voltar ao automático. Senão "nenhum".
+          servidor_principal pra usar só o PC de casa, servidor_auto pra voltar ao automático;
+          rosto_ligar quando pedirem pra mostrar seu rosto (a tela vira seus olhos grandes, modo robozinho
+          de mesa) e rosto_desligar pra voltar pro quarto. Senão "nenhum".
         - painel_titulo e painel_texto: quando a resposta precisar de mais que duas frases (passos, lista,
           resultados de pesquisa, links). Aí a fala é uma frase curta e o resto vai no painel.
         - lembrar: quando o dono contar algo duradouro sobre ele (nome, trabalho, gostos, metas, pessoas

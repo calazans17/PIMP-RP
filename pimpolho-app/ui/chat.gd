@@ -16,6 +16,7 @@ extends CanvasLayer
 ##   /reset                          começa a conversa do zero
 ##   /debug                          mostra/esconde o painel de números (HUD)
 ##   /ouvir [on | off]               modo ouvinte (escuta direto; responde quando ouve "Pimpolho")
+##   /rosto [on | off]              troca o quarto pelo rosto (olhos grandes, pique robozinho de mesa)
 ##   /tela auto|vertical|horizontal  gira com o celular/tablet ou trava (world/screen_layout.gd)
 ##   /timer MINUTOS [texto]          timer sem precisar do cérebro
 ##   /alarmes [cancelar]             lista (ou apaga) timers, alarmes e lembretes
@@ -83,6 +84,9 @@ var _quiet_since := 0.0
 var _reopen_when_ready := false
 var alarm_clock: PimpolhoAlarmClock
 var screen_layout: PimpolhoScreenLayout
+## Modo rosto (ui/face.gd): com ele ligado, o balão fica embaixo, no meio.
+var face: PimpolhoFace
+var _face_button: Button
 var _ring_player: AudioStreamPlayer
 var _rings_left := 0
 ## Quantas vezes o bipe repete (a cada RING_EVERY s) se ninguém tocar na tela.
@@ -125,6 +129,10 @@ func setup() -> void:
 	listener.enabled_changed.connect(func(_on): _update_listen_button())
 	listener.speaking_changed.connect(func(_on): _update_listen_button())
 	_update_listen_button()
+	if face != null:
+		face.hearing = func(): return listener.enabled and listener.is_speaking()
+		face.poked.connect(func(): voice.beep() if voice != null else null)
+		_update_face_button()
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
 	if voice != null:
@@ -154,7 +162,11 @@ func focus_input() -> void:
 func _process(_delta: float) -> void:
 	_follow_keyboard()
 	_update_listener()
-	if _bubble.visible and pimpolho != null:
+	if _bubble.visible and face != null and face.enabled:
+		var screen := get_viewport().get_visible_rect().size
+		_bubble.position = Vector2((screen.x - _bubble.size.x) / 2.0, _bar.position.y - _bubble.size.y - 70.0)
+		_bubble_tail.position = Vector2(-100, -100)
+	elif _bubble.visible and pimpolho != null:
 		var head := pimpolho.get_global_transform_with_canvas().origin
 		var width := get_viewport().get_visible_rect().size.x
 		_bubble.position = Vector2(
@@ -375,6 +387,15 @@ func _on_turn_finished(id: String) -> void:
 	if listener != null and listener.enabled:
 		_conversation_until = Time.get_ticks_msec() / 1000.0 + CONVERSATION_SECONDS
 
+## Troca entre o quarto e o rosto (olhos grandes na tela toda).
+func set_face_mode(on: bool) -> void:
+	face.set_enabled(on)
+	_update_face_button()
+
+func _update_face_button() -> void:
+	if _face_button != null and face != null:
+		_face_button.text = "Quarto" if face.enabled else "Rosto"
+
 func set_listening_mode(on: bool) -> void:
 	if listener == null:
 		return
@@ -393,6 +414,9 @@ func run_app_command(command: String) -> void:
 			get_tree().create_timer(0.1).timeout.connect(func(): set_listening_mode(true))
 		"ouvir_desligar":
 			set_listening_mode(false)
+		"rosto_ligar", "rosto_desligar":
+			if face != null:
+				set_face_mode(command == "rosto_ligar")
 		"servidor_principal", "servidor_reserva", "servidor_auto":
 			# Deixa ele terminar a fala no servidor de agora antes de trocar.
 			var mode := command.trim_prefix("servidor_")
@@ -492,6 +516,9 @@ func _run_command(text: String) -> void:
 				updater.check_now()
 		"/ouvir":
 			set_listening_mode(parts[1] != "off" if parts.size() > 1 else not listener.enabled)
+		"/rosto":
+			if face != null:
+				set_face_mode(parts[1] != "off" if parts.size() > 1 else not face.enabled)
 		"/tela":
 			if screen_layout == null:
 				return
@@ -517,7 +544,7 @@ func _run_command(text: String) -> void:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/voz bip on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/voz bip on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/rosto on | off\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
 
 # ---------------------------------------------------------------------------
 # Alarmes, timers e lembretes
@@ -778,6 +805,17 @@ func _build_ui() -> void:
 	_listen_button.offset_bottom = 110
 	_listen_button.pressed.connect(_on_listen_pressed)
 	_root.add_child(_listen_button)
+
+	# Botão "Rosto"/"Quarto" (embaixo do Ouvir): troca o quarto pelo rosto do Pimpolho.
+	_face_button = _listen_button.duplicate(0) as Button  # 0: sem copiar o sinal do Ouvir
+	_face_button.text = "Rosto"
+	var face_style := listen_style.duplicate()  # estilo próprio: o do Ouvir muda de cor
+	for state in ["normal", "hover", "pressed", "focus"]:
+		_face_button.add_theme_stylebox_override(state, face_style)
+	_face_button.offset_top = 118
+	_face_button.offset_bottom = 160
+	_face_button.pressed.connect(func(): set_face_mode(not face.enabled) if face != null else null)
+	_root.add_child(_face_button)
 
 	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
 	_bar = PanelContainer.new()
