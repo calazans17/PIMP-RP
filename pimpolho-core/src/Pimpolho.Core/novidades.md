@@ -1,6 +1,5 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
-- 08/12/2026 — Ganhei um rosto! Botão "Rosto" (ou /rosto, ou me pede "mostra teu rosto"): a tela vira meus olhos grandes, que piscam, olham em volta e mudam com o que eu sinto: feliz, bravo, triste, pensando, ouvindo, dormindo. Toca em mim que eu faço bip.
 - 08/12/2026 — Tela deitada arrumada: mostro meu quarto inteiro (antes cortava a janela no meio) com os botões no tamanho normal, e voltar em pé fica certinho.
 - 08/12/2026 — Voz natural de novo (sem o metálico), um pouco mais aguda, e bipezinhos de robô antes de falar (/voz bip off desliga). E falo mais fluido: não corto mais a fala no meio, o balão fica até eu terminar.
 - 07/12/2026 — Acabou o chiado ao abrir o microfone: eu tocava o seu microfone no alto-falante sem querer (microfonia).

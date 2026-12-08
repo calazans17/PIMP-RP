@@ -24,7 +24,7 @@ public sealed class ToolCatalog
         ["normal", "feliz", "confuso", "orgulhoso", "irritado", "triste", "assustado", "sonolento", "focado", "erro"];
 
     public static readonly string[] AppCommands = ["ouvir_ligar", "ouvir_desligar", "atualizar",
-        "servidor_principal", "servidor_reserva", "servidor_auto", "rosto_ligar", "rosto_desligar"];
+        "servidor_principal", "servidor_reserva", "servidor_auto"];
     /// <summary>timer: daqui a X segundos; alarme/lembrete: num horário; cancelar: apaga.</summary>
     public static readonly string[] AlarmKinds = ["timer", "alarme", "lembrete", "cancelar"];
     public static readonly string[] Places = ["cama", "brinquedo", "centro", "esquerda", "direita"];

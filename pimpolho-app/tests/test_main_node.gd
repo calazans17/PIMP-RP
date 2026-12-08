@@ -838,12 +838,6 @@ func PimpolhoChat_beep_ok(chat) -> bool:
 # ---------------------------------------------------------------------------
 # 14. Tela em pé (celular) e deitada (tablet na estante)
 # ---------------------------------------------------------------------------
-func _max_y(points: PackedVector2Array) -> float:
-	var top := -INF
-	for p in points:
-		top = maxf(top, p.y)
-	return top
-
 func _test_screen_layout() -> void:
 	var portrait := PimpolhoScreenLayout.compute(Vector2(1080, 2400))
 	_check("em pé: quarto inteiro na largura, sem deslocar", not portrait["landscape"]
@@ -922,25 +916,6 @@ func _test_server_fallback() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.CONFIG_PATH))
 
 	_check("comando_app servidor_auto é aceito", room.brain_actions.apply("comando_app", {"comando": "servidor_auto"}))
-	var face: PimpolhoFace = room.get_node("UI/Face")
-	var face_before := face.enabled
-	_check("comando_app rosto_ligar é aceito", room.brain_actions.apply("comando_app", {"comando": "rosto_ligar"}))
-	_check("rosto ligou e o botão vira 'Quarto'", face.enabled and face.visible and room.chat._face_button.text == "Quarto")
-	room.chat._run_command("/rosto off")
-	_check("/rosto off volta pro quarto", not face.enabled and not face.visible and room.chat._face_button.text == "Rosto")
-	var E := PimpolhoEmotion.Emotion
-	var S := PimpolhoState.State
-	_check("rosto: feliz faz o sorriso ^^", PimpolhoFace.target_for(S.IDLE, E.HAPPY)["smile"] > 0.3)
-	_check("rosto: bravo inclina a pálpebra pra dentro e triste pra fora",
-		PimpolhoFace.target_for(S.IDLE, E.ANNOYED)["tilt"] > 0.0 and PimpolhoFace.target_for(S.IDLE, E.SAD)["tilt"] < 0.0)
-	_check("rosto: dormindo fecha os olhos", PimpolhoFace.target_for(S.SLEEPING, E.NORMAL)["lid"] >= 1.0
-		and PimpolhoFace.eye_shapes(Vector2(100, 100), Vector2(150, 190), 1, 1.0, 0.0, 0.0).is_empty())
-	_check("rosto: ouvindo brilha mais", PimpolhoFace.target_for(S.LISTENING, E.NORMAL)["glow"] > 1.0)
-	var open_eye := PimpolhoFace.eye_shapes(Vector2(100, 100), Vector2(150, 190), 1, 0.0, 0.0, 0.0)
-	var happy_eye := PimpolhoFace.eye_shapes(Vector2(100, 100), Vector2(150, 190), 1, 0.0, 0.0, 0.6)
-	_check("rosto: olho aberto é um formato só e o feliz é recortado por baixo", open_eye.size() == 1
-		and happy_eye.size() == 1 and _max_y(happy_eye[0]) < _max_y(open_eye[0]) - 20.0)
-	room.chat.set_face_mode(face_before)
 	_check("comando_app inventado é recusado", not room.brain_actions.apply("comando_app", {"comando": "explodir"}))
 	room.chat._run_command("/servidor")
 	_check("/servidor mostra o modo e qual está em uso", room.chat.is_panel_visible() and "Modo" in room.chat._panel_text.text)

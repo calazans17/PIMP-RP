@@ -72,14 +72,6 @@ func _ready() -> void:
 	screen_layout.name = "ScreenLayout"
 	add_child(screen_layout)
 	chat.screen_layout = screen_layout
-	# Modo rosto (olhos grandes na tela inteira, pique robozinho de mesa): por cima do quarto.
-	var face := PimpolhoFace.new()
-	face.name = "Face"
-	face.pimpolho = pimpolho
-	face.state_machine = state_machine
-	face.voice = voice
-	$UI.add_child(face)
-	chat.face = face
 	chat.setup()
 	# Começa só com o quarto e ele na tela; os números voltam com F3 ou /debug.
 	hud.visible = false

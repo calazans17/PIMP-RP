@@ -112,7 +112,7 @@ func apply(name: String, args: Dictionary) -> bool:
 		"comando_app":
 			var command := str(args.get("comando", ""))
 			if command not in ["ouvir_ligar", "ouvir_desligar", "atualizar", "servidor_principal",
-					"servidor_reserva", "servidor_auto", "rosto_ligar", "rosto_desligar"]:
+					"servidor_reserva", "servidor_auto"]:
 				return false
 			app_command.emit(command)
 			return true
