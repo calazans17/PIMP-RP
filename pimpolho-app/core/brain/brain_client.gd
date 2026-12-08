@@ -7,6 +7,11 @@ class_name PimpolhoBrainClient
 ##
 ## Reconecta sozinho com espera crescente (1s, 2s, 4s... até 30s). Sem Core
 ## rodando, o Pimpolho continua vivo só com o Life System local.
+##
+## Dois servidores: o PRINCIPAL (ex: PC de casa) e a RESERVA (ex: Render). No modo
+## "auto", se o principal não responde (PC desligado), vai pra reserva; e, de tempos
+## em tempos, com a conversa parada, testa o principal e volta pra ele quando ligar.
+## A memória vai junto (cópia no celular, mandada no hello). /servidor escolhe na mão.
 
 signal connection_changed(connected: bool, brain_name: String)
 signal action_received(name: String, args: Dictionary)
@@ -28,6 +33,31 @@ var token := ""
 var brain_name := ""
 ## Status da voz no Core: "pronto", "baixando modelo", "desligado" ou "erro: ...".
 var stt_status := ""
+
+var reserve_url := ""
+var reserve_token := ""
+## auto | principal | reserva
+var server_mode := "auto"
+## Qual está em uso agora: "principal" ou "reserva".
+var active := "principal"
+const SERVER_MODES := ["auto", "principal", "reserva"]
+## Principal com reserva: desiste rápido (PC desligado não precisa de 75 s).
+const PRIMARY_TIMEOUT := 20.0
+## Na reserva, a cada quanto tempo testa se o principal voltou (só com a conversa parada).
+const PROBE_EVERY := 120.0
+const PROBE_TIMEOUT := 15.0
+const IDLE_BEFORE_SWITCH := 30.0
+var _attempting := false
+## Quando a tentativa atual começou e quanto ela pode esperar. O Godot não tem
+## timeout de conexão no WebSocketPeer: com o PC desligado, o Tailscale não recusa,
+## só não responde, e a tentativa ficava "conectando" pra sempre (nunca ia pra reserva).
+var _attempt_started := 0.0
+var _attempt_timeout := HANDSHAKE_TIMEOUT
+var _failures_in_row := 0
+var _probe: WebSocketPeer
+var _probe_started := 0.0
+var _next_probe := 0.0
+var _last_activity := 0.0
 
 var _socket := WebSocketPeer.new()
 var _was_open := false
@@ -82,18 +112,105 @@ func drop_pending() -> void:
 
 func connect_to_core() -> void:
 	_socket = WebSocketPeer.new()
-	_socket.set("handshake_timeout", HANDSHAKE_TIMEOUT)
+	_attempting = true
+	var quick := active == "principal" and has_reserve() and server_mode == "auto"
+	_attempt_timeout = PRIMARY_TIMEOUT if quick else HANDSHAKE_TIMEOUT
+	_attempt_started = _clock
 	_socket.inbound_buffer_size = 8 << 20  # fala com áudio (WAV em base64)
 	_socket.outbound_buffer_size = 4 << 20  # áudio de até 30 s
-	var err := _socket.connect_to_url(url)
+	var err := _socket.connect_to_url(current_url())
 	if err != OK:
+		_attempting = false
+		_on_attempt_failed()
 		_schedule_retry()
 
-## Troca o endereço/token (ex: "/core ws://192.168.0.10:5080/ws" no chat) e salva.
+func has_reserve() -> bool:
+	return reserve_url != ""
+
+func current_url() -> String:
+	return reserve_url if active == "reserva" and has_reserve() else url
+
+func current_token() -> String:
+	return reserve_token if active == "reserva" and has_reserve() else token
+
+## Uma tentativa de conectar falhou: no automático, tenta o outro servidor na próxima.
+func _on_attempt_failed() -> void:
+	_failures_in_row += 1
+	if server_mode == "auto" and has_reserve():
+		active = "reserva" if active == "principal" else "principal"
+		# Trocou de servidor: tenta já (só espera mais quando os dois falharam).
+		if _failures_in_row % 2 == 1:
+			_retry_delay = 1.0
+
+## Escolhe o servidor: auto (principal com reserva), principal ou reserva. Salva.
+func set_server_mode(mode: String) -> void:
+	if mode not in SERVER_MODES:
+		return
+	server_mode = mode
+	_save_config()
+	var wanted := "reserva" if mode == "reserva" and has_reserve() else "principal"
+	if wanted != active:
+		_switch_to(wanted)
+
+func _switch_to(which: String) -> void:
+	active = which
+	_failures_in_row = 0
+	_retry_delay = 1.0
+	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		_socket.close()  # o _process vê fechar e reconecta no novo
+	elif autoconnect:
+		_retry_at = 0.0
+		connect_to_core()
+
+## Configura a reserva ("/reserva wss://... token") e salva.
+func configure_reserve(new_url: String, new_token: String = "") -> void:
+	reserve_url = new_url.strip_edges()
+	reserve_token = new_token.strip_edges()
+	_save_config()
+
+## Na reserva e com a conversa parada: hora de ver se o principal voltou?
+func should_probe(now: float) -> bool:
+	return server_mode == "auto" and has_reserve() and active == "reserva" and is_connected_to_core() \
+		and _probe == null and now >= _next_probe and now - _last_activity >= IDLE_BEFORE_SWITCH \
+		and _pending.is_empty()
+
+func _poll_probe() -> void:
+	if should_probe(_clock):
+		_probe = WebSocketPeer.new()
+		_probe.set("handshake_timeout", PROBE_TIMEOUT)
+		_probe_started = _clock
+		if _probe.connect_to_url(url) != OK:
+			_probe = null
+			_next_probe = _clock + PROBE_EVERY
+		return
+	if _probe == null:
+		return
+	_probe.poll()
+	var state := _probe.get_ready_state()
+	if state == WebSocketPeer.STATE_OPEN:
+		_probe.close()
+		_probe = null
+		_next_probe = _clock + PROBE_EVERY
+		if _clock - _last_activity >= IDLE_BEFORE_SWITCH:
+			print("🧠 O servidor principal voltou: trocando pra ele.")
+			_switch_to("principal")
+	elif state == WebSocketPeer.STATE_CLOSED or _clock - _probe_started > PROBE_TIMEOUT:
+		_probe.close()
+		_probe = null
+		_next_probe = _clock + PROBE_EVERY
+
+## Troca o endereço/token do principal (ex: "/core wss://pc.ts.net/ws senha") e salva.
+## O endereço antigo (ex: o Render) vira a reserva, se ainda não tinha uma.
 func configure(new_url: String, new_token: String = token) -> void:
-	url = new_url.strip_edges()
+	new_url = new_url.strip_edges()
+	if not has_reserve() and url != DEFAULT_URL and url != new_url and url != "":
+		reserve_url = url
+		reserve_token = token
+	url = new_url
 	token = new_token.strip_edges()
 	_save_config()
+	active = "principal"
+	_failures_in_row = 0
 	_socket.close()
 	_retry_delay = 1.0
 	connect_to_core()
@@ -102,6 +219,7 @@ func configure(new_url: String, new_token: String = token) -> void:
 ## Core fora do ar, guarda (até MAX_PENDING) e tenta conectar na hora;
 ## devolve "" só se a fila estiver cheia.
 func send_user_message(text: String, status: Dictionary) -> String:
+	_last_activity = _clock
 	if not is_connected_to_core() and _pending.size() >= MAX_PENDING:
 		return ""
 	_next_id += 1
@@ -119,6 +237,7 @@ func send_user_message(text: String, status: Dictionary) -> String:
 ## `escuta`: "" (botão de microfone), "palavra" (modo ouvinte: só vale com o
 ## nome "Pimpolho") ou "conversa" (modo ouvinte, logo depois de ele responder).
 func send_audio_message(pcm: PackedByteArray, sample_rate: int, status: Dictionary, escuta := "") -> String:
+	_last_activity = _clock
 	if not is_connected_to_core() or pcm.is_empty():
 		return ""
 	_next_id += 1
@@ -143,13 +262,19 @@ func _process(delta: float) -> void:
 	_clock += delta
 	_socket.poll()
 	var state := _socket.get_ready_state()
+	if state == WebSocketPeer.STATE_CONNECTING and attempt_expired(_clock):
+		_give_up_attempt()
+		return
 
 	if state == WebSocketPeer.STATE_OPEN:
 		if not _was_open:
 			_was_open = true
+			_attempting = false
+			_failures_in_row = 0
 			_retry_delay = 1.0
+			_next_probe = _clock + PROBE_EVERY
 			# Devolve a cópia da memória: o servidor pode ter acordado com o disco apagado.
-			var hello := {"type": "hello", "token": token, "client": "godot"}
+			var hello := {"type": "hello", "token": current_token(), "client": "godot"}
 			var backup := load_backup()
 			if not backup.is_empty():
 				hello["backup"] = backup
@@ -158,8 +283,13 @@ func _process(delta: float) -> void:
 				_socket.send_text(message)
 			_pending.clear()
 		while _socket.get_available_packet_count() > 0:
+			_last_activity = _clock
 			_handle(_socket.get_packet().get_string_from_utf8())
+		_poll_probe()
 	elif state == WebSocketPeer.STATE_CLOSED:
+		if _attempting and not _was_open:
+			_attempting = false
+			_on_attempt_failed()
 		if _was_open:
 			_was_open = false
 			brain_name = ""
@@ -171,6 +301,19 @@ func _process(delta: float) -> void:
 			connect_to_core()
 		elif autoconnect and _retry_at == 0.0:
 			_schedule_retry()
+
+## A tentativa de conectar passou do tempo (servidor que não responde nem recusa)?
+func attempt_expired(now: float) -> bool:
+	return _attempting and now - _attempt_started > _attempt_timeout
+
+## Desiste da tentativa travada: conta como falha (no automático, vai pro outro servidor).
+func _give_up_attempt() -> void:
+	print("🧠 %s não respondeu em %d s: desistindo dessa tentativa." % [active, int(_attempt_timeout)])
+	_socket.close()
+	_socket = WebSocketPeer.new()
+	_attempting = false
+	_on_attempt_failed()
+	_schedule_retry()
 
 func _schedule_retry() -> void:
 	_retry_at = _clock + _retry_delay
@@ -235,6 +378,10 @@ func _load_config() -> void:
 	if cfg.load(CONFIG_PATH) == OK:
 		url = cfg.get_value("core", "url", DEFAULT_URL)
 		token = cfg.get_value("core", "token", "")
+		reserve_url = cfg.get_value("reserva", "url", "")
+		reserve_token = cfg.get_value("reserva", "token", "")
+		server_mode = cfg.get_value("reserva", "modo", "auto")
+		active = "reserva" if server_mode == "reserva" and reserve_url != "" else "principal"
 	if env_url != "":
 		url = env_url
 	if env_token != "":
@@ -244,4 +391,7 @@ func _save_config() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("core", "url", url)
 	cfg.set_value("core", "token", token)
+	cfg.set_value("reserva", "url", reserve_url)
+	cfg.set_value("reserva", "token", reserve_token)
+	cfg.set_value("reserva", "modo", server_mode)
 	cfg.save(CONFIG_PATH)

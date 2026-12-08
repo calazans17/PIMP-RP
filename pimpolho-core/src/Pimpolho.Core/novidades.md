@@ -2,6 +2,19 @@
 
 - 07/12/2026 — Agora, quando a tela do celular acende, eu reconecto sozinho com o servidor. Chega de ficar "sem Core" depois de deixar o celular dormir.
 
+- 08/12/2026 — Reserva consertada: com o PC desligado eu ficava esperando ele pra sempre e nunca ia pra nuvem. Agora desisto do PC em 20 segundos e vou pra reserva sozinho.
+- 08/12/2026 — Botões de cima novos: Ouvir e Atualizar viraram botões redondos só com ícone, no estilo dos de baixo (Ouvir fica verde ligado; Atualizar gira procurando e fica verde com versão nova), e descem abaixo da câmera do celular. Enquanto conecto, o selo diz se tô chamando o PC ou acordando a nuvem.
+- 08/12/2026 — Respondo mais rápido: começo a falar assim que a minha frase fica pronta, sem esperar eu terminar de decidir a carinha, a ação e o que guardar.
+- 08/12/2026 — Dá pra me interromper: com o Ouvir ligado, fala por cima de mim que eu calo e te escuto; ou toca em mim que eu paro de falar (quieto, eu dou um pulinho). Bato palma? Me assusto. Duas palmas: eu atendo. E quando entendo que é comigo faço um bip na hora.
+- 08/12/2026 — Tela do celular arrumada: o piso vai até a barra (sem faixa lisa embaixo), no celular eu fico sempre em pé (só no tablet eu giro) e os botões de cima (Ouvir e Atualizar) ficaram lado a lado, no mesmo estilo.
+- 08/12/2026 — Tela deitada arrumada: mostro meu quarto inteiro (antes cortava a janela no meio) com os botões no tamanho normal, e voltar em pé fica certinho.
+- 08/12/2026 — Voz natural de novo (sem o metálico), um pouco mais aguda, e bipezinhos de robô antes de falar (/voz bip off desliga). E falo mais fluido: não corto mais a fala no meio, o balão fica até eu terminar.
+- 07/12/2026 — Acabou o chiado ao abrir o microfone: eu tocava o seu microfone no alto-falante sem querer (microfonia).
+- 07/12/2026 — Ouço bem mais rápido: entendo um trecho curto de fala em bem menos tempo. No modo ouvinte não fico mais surdo enquanto penso se era comigo, e se você só me chamar ("Pimpolho?") eu já respondo na hora.
+- 07/12/2026 — Voz nova! No PC de casa eu falo com uma voz mais fofinha e calminha, nada de robô (o efeito robô ficou desligado; /voz robo on se der saudade).
+- 07/12/2026 — Minhas caixinhas ficaram bonitas: balão com rabinho apontando pra mim, painel no meio da tela com links que dá pra tocar e confirmação com botões grandes.
+- 07/12/2026 — Agora giro a tela sozinho em qualquer aparelho (tablet deitado na estante funciona). E no modo ouvinte eu percebo mais rápido que você parou de falar.
+- 07/12/2026 — Tenho cérebro reserva: uso o PC de casa e, se ele estiver desligado, passo pra nuvem sozinho (e volto quando o PC ligar). Pode me falar "vou desligar o PC" que eu já troco. /servidor mostra qual estou usando.
 - 07/12/2026 — Ganhei um chapéu! Uma cartola escura com fita vermelha, desenhada na minha cabeça no quarto. Ela vira de lado junto comigo quando eu ando.
 
 - 07/12/2026 — Quarto nerd: escrivaninha com dois monitores (código na tela, cursor piscando), PC com luz RGB, pôster espacial, foguete e cubo mágico na estante e fita de LED. E agora funciono com a tela deitada (tablet na estante): aparece mais quarto dos lados, com estante de livros, puff, quadro branco e meu servidorzinho piscando. Em tablet eu giro sozinho; /tela auto, vertical ou horizontal pra travar.

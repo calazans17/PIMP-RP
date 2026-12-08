@@ -109,10 +109,21 @@ func _ready() -> void:
 	print("\n=== 14. Tela em pé / deitada e quarto nerd ===")
 	_test_screen_layout()
 
+	print("\n=== 15. Servidor principal (PC) com reserva (nuvem) ===")
+	_test_server_fallback()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
-	get_tree().quit(1 if _fail > 0 else 0)
+	# Desmonta tudo (quarto, microfone, tweens) e deixa a árvore assentar antes de sair:
+	# no CI o Godot às vezes abortava ao fechar com tudo ainda montado, mesmo com os testes verdes.
+	var code := 1 if _fail > 0 else 0
+	for child in get_tree().root.get_children():
+		if child != self:
+			child.queue_free()
+	for i in 3:
+		await get_tree().process_frame
+	get_tree().quit(code)
 
 # ---------------------------------------------------------------------------
 # 1. PimpolhoNeeds
@@ -619,7 +630,6 @@ func _test_voice() -> void:
 		not client._was_open and client._retry_at < 999999.0)
 	client.autoconnect = old_auto
 	client.url = old_url
-
 	room.brain_actions.begin_turn("t1")
 	chat._on_connection_changed(false, "")
 	_check("conexão caiu no meio da resposta: para de pensar", not room.brain_actions.is_waiting()
@@ -640,7 +650,32 @@ func _test_voice() -> void:
 	_check("autoload Atualizador existe e não baixa nada fora do celular",
 		upd != null and not upd.enabled())
 	chat.update_now()
-	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat._update_button.text == "⟳ Atualizar")
+	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat.update_state == "Atualizar")
+	# Botões de cima: redondos, só ícone (mesmo estilo dos de baixo), e o estado muda a cor.
+	_check("botões de cima são redondos e sem texto",
+		chat._update_button.text == "" and chat._listen_button.text == ""
+		and chat._update_button.custom_minimum_size == Vector2(56, 56))
+	chat.set_update_state("Reabrir")
+	var ready_style := chat._update_button.get_theme_stylebox("normal") as StyleBoxFlat
+	_check("versão nova baixada: Atualizar fica verde", ready_style.bg_color == chat.READY_COLOR)
+	chat.set_update_state("Buscando...")
+	chat._spin_update_icon(0.1)
+	_check("procurando versão: a setinha gira", chat._update_icon.rotation > 0.0)
+	chat.set_update_state("Atualizar")
+	_check("parado: a setinha volta pro lugar", chat._update_icon.rotation == 0.0)
+	# Acordando: o selo diz se está chamando o PC ou acordando a nuvem, e a dica se não der.
+	var bc = chat.brain_client
+	var saved := [bc.active, bc.reserve_url]
+	bc.reserve_url = ""
+	bc.active = "principal"
+	_check("sem reserva: selo diz que está chamando o PC", chat.waking_text() == "chamando o PC...")
+	_check("sem reserva: a dica ensina o /reserva", chat.wake_failed_hint().contains("/reserva"))
+	bc.reserve_url = "wss://reserva.exemplo/ws"
+	bc.active = "reserva"
+	_check("na reserva: selo diz que está acordando a nuvem", chat.waking_text() == "acordando a nuvem...")
+	_check("com reserva: a dica mostra os dois endereços", chat.wake_failed_hint().contains("wss://reserva.exemplo/ws"))
+	bc.active = saved[0]
+	bc.reserve_url = saved[1]
 	_check("status leva a versão do app", chat._status().has("app"))
 
 	# Fala com áudio do Core (Piper): WAV vira AudioStreamWAV e a voz do celular não repete.
@@ -683,6 +718,22 @@ func _test_voice() -> void:
 	voice.stop()
 	_check("voz_audio sem áudio: fica só no balão (sem trocar de voz)", room.brain_actions.apply("voz_audio", {"texto": "Já volto"})
 		and not voice.is_playing_audio())
+	voice.stop()
+	room.brain_actions.apply("falar", {"texto": "Oi. Tudo bem? Que legal.", "voz": "servidor", "partes": 3})
+	_check("esperando os pedaços da fala conta como falando", voice.is_busy() and voice._pending_parts == 3)
+	for i in 2:
+		room.brain_actions.apply("voz_audio", {"texto": "x"})
+	_check("entre um pedaço e outro ainda está falando (não corta)", voice.is_busy() and voice._pending_parts == 1)
+	room.brain_actions.apply("voz_audio", {"texto": "x"})
+	voice.stop()
+	_check("último pedaço chegou e parou: acabou a fala", not voice.is_busy())
+	var beep := PimpolhoVoice.beep_stream(1)
+	_check("bipezinho de robô é gerado em código (curto)", beep.data.size() > 2000
+		and beep.data.size() / 2.0 / beep.mix_rate < 0.5)
+	chat._run_command("/voz bip off")
+	_check("/voz bip off desliga os bipes", not voice.beeps)
+	chat._run_command("/voz bip on")
+	_check("/voz bip on liga de volta", voice.beeps)
 	_check("voz do Core sai limpa por padrão (sem efeito robô)", not voice.robot and voice._player.bus == "Master")
 	chat._run_command("/voz robo off")
 	_check("/voz robo off tira o efeito", not voice.robot and voice._player.bus == "Master")
@@ -701,6 +752,9 @@ func _tone(seconds: float, amplitude: float, rate := 16000.0) -> PackedVector2Ar
 	return frames
 
 func _test_listener() -> void:
+	var record_bus := AudioServer.get_bus_index("Record")
+	_check("microfone não toca no alto-falante (sem microfonia)",
+		record_bus != -1 and AudioServer.get_bus_volume_db(record_bus) <= -60.0)
 	var listener := PimpolhoListener.new()
 	add_child(listener)
 	var got := []
@@ -714,9 +768,28 @@ func _test_listener() -> void:
 	var seconds: float = got[0].size() / 2.0 / 16000.0 if got.size() == 1 else 0.0
 	_check("ouvinte: trecho tem a fala inteira (+ um pouco de antes e o silêncio)", seconds > 1.5 and seconds < 2.6)
 
+	var claps := [0]
+	listener.clap.connect(func(): claps[0] += 1)
 	listener.feed(_tone(0.1, 0.4), 16000.0)  # estalo
 	listener.feed(_tone(1.5, 0.001), 16000.0)
 	_check("ouvinte: estalo curto não vira fala", got.size() == 1)
+	_check("ouvinte: estalo alto e curto vira palma", claps[0] == 1)
+
+	# Interromper: enquanto ele fala (pausado), só o eco dele não conta; gente falando alto, sim.
+	var talker := PimpolhoListener.new()
+	add_child(talker)
+	var barges := [0]
+	var talk_got := []
+	talker.barged_in.connect(func(): barges[0] += 1)
+	talker.utterance.connect(func(pcm): talk_got.append(pcm))
+	talker.paused = true
+	talker.feed(_tone(2.0, 0.05), 16000.0)  # eco da voz dele
+	_check("interromper: o eco da própria voz não interrompe", barges[0] == 0 and not talker.is_speaking())
+	talker.feed(_tone(0.5, 0.4), 16000.0)  # alguém fala bem mais alto
+	_check("interromper: falar alto por cima dele interrompe", barges[0] == 1 and talker.barged and not talker.paused)
+	talker.feed(_tone(1.0, 0.001), 16000.0)
+	_check("interromper: o que a pessoa falou vira um trecho normal", talk_got.size() == 1 and not talker.barged)
+	talker.queue_free()
 
 	listener.feed(_tone(0.3, 0.3), 16000.0)
 	listener.paused = true  # ele começou a falar: descarta o que estava ouvindo
@@ -726,17 +799,29 @@ func _test_listener() -> void:
 	var client: PimpolhoBrainClient = room.brain_client
 	var actions: PimpolhoBrainActions = room.brain_actions
 	var chat = room.chat
-	chat._listen_id = "a77"
+	chat._listen_ids.assign(["a77", "a78"])
 	_core({"type": "transcript", "reply_to": "a77", "text": "vou na padaria", "ignorado": true})
-	_check("ouvinte: fala sem o nome é ignorada (não vira turno)", chat._listen_id == "" and not actions.is_waiting())
-	chat._listen_id = "a78"
+	_check("ouvinte: fala sem o nome é ignorada (não vira turno)", chat._listen_ids == ["a78"] and not actions.is_waiting())
+	chat.listener.enabled = true
+	chat._update_listener()
+	_check("ouvinte: esperando a transcrição o ouvido segue aberto", not chat.listener.paused)
+	chat.listener.enabled = false
 	_core({"type": "transcript", "reply_to": "a78", "text": "Pimpolho, oi"})
-	_check("ouvinte: com o nome vira turno de conversa", chat._listen_id == "" and actions.is_waiting())
+	_check("ouvinte: com o nome vira turno de conversa", chat._listen_ids.is_empty() and actions.is_waiting())
 	chat.listener.enabled = true
 	_core({"type": "done", "reply_to": "a78"})
 	_check("ouvinte: depois da resposta abre a janela de conversa", chat.in_conversation() and not actions.is_waiting())
 	chat.listener.enabled = false
 	_check("ouvinte: status leva o modo ouvinte", chat._status().has("ouvinte"))
+	chat._on_clap()
+	chat._on_clap()
+	_check("duas palmas: ele atende (pulinho + 'me chamou?')", "chamou" in chat.bubble_text() and chat.in_conversation())
+	chat.voice.expect_server_audio(2)
+	chat.poke_pimpolho()
+	_check("tocar nele enquanto fala: ele para", not chat.voice.is_busy())
+	_check("o Pimpolho fica embaixo do dedo quando toca nele",
+		chat._is_on_pimpolho(room.pimpolho.get_global_transform_with_canvas().origin + Vector2(0, -40))
+		and not chat._is_on_pimpolho(Vector2(5, 5)))
 
 	# Cópia da memória: o Core manda "backup" (não vira ação no Pimpolho) e o app devolve no hello.
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.BACKUP_PATH))
@@ -827,27 +912,109 @@ func _test_screen_layout() -> void:
 	_check("deitado: altura fixa e largura da tela", tablet["landscape"]
 		and _approx(vis.y, PimpolhoScreenLayout.LANDSCAPE_HEIGHT) and _approx(vis.x, PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 1.6))
 	var off: Vector2 = tablet["offset"]
-	_check("deitado: quarto centralizado e mostrando a parte de baixo",
-		_approx(off.x, (vis.x - 720.0) / 2.0, 1.0) and _approx(off.y, -PimpolhoScreenLayout.LANDSCAPE_TOP))
-	_check("deitado: o chão inteiro (até 1280) cabe na tela",
-		_approx(PimpolhoScreenLayout.LANDSCAPE_TOP + PimpolhoScreenLayout.LANDSCAPE_HEIGHT, 1280.0, 1.0) or
-		PimpolhoScreenLayout.LANDSCAPE_TOP + PimpolhoScreenLayout.LANDSCAPE_HEIGHT >= 1280.0)
+	var room_scale: float = tablet["scale"]
+	_check("deitado: quarto centralizado, sem cortar o topo",
+		_approx(off.x, (vis.x - 720.0 * room_scale) / 2.0, 1.0) and off.y == 0.0)
+	_check("deitado: o quarto inteiro (1280 de altura) cabe na tela", _approx(1280.0 * room_scale, vis.y, 1.0))
 	_check("deitado: as laterais desenhadas cobrem a sobra até 21:9",
-		(PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 21.0 / 9.0 - 720.0) / 2.0 <= PimpolhoRoomSides.SIDE)
+		(PimpolhoScreenLayout.LANDSCAPE_HEIGHT * 21.0 / 9.0 / room_scale - 720.0) / 2.0 <= PimpolhoRoomSides.SIDE)
 
 	var layout: PimpolhoScreenLayout = room.screen_layout
 	_check("room tem o layout de tela", layout != null and room.chat.screen_layout == layout)
 	layout.apply(Vector2(1280, 800))
-	_check("aplicar deitado move o mundo", layout.landscape and layout.view_offset.y < 0.0
-		and room.get_viewport().canvas_transform.origin == layout.view_offset)
+	_check("aplicar deitado centraliza o quarto inteiro", layout.landscape and layout.view_offset.x > 0.0
+		and layout.view_offset.y == 0.0
+		and room.get_viewport().canvas_transform.origin == layout.view_offset
+		and _approx(room.get_viewport().canvas_transform.get_scale().x, layout.view_scale))
+	room.chat._lift_world(0.0)
+	_check("deitado: o chat não desfaz o tamanho do quarto",
+		_approx(room.get_viewport().canvas_transform.get_scale().x, layout.view_scale))
 	layout.apply(Vector2(720, 1280))
-	_check("voltar em pé zera o deslocamento", not layout.landscape and layout.view_offset == Vector2.ZERO)
+	room.chat._lift_world(0.0)
+	_check("voltar em pé zera o deslocamento e o tamanho", not layout.landscape and layout.view_offset == Vector2.ZERO
+		and room.get_viewport().canvas_transform == Transform2D.IDENTITY)
 
 	var sides = room.get_node_or_null("Background/Sides")
 	_check("laterais do quarto com a decoração nerd", sides != null and sides.get_child_count() == 2)
+	_check("embaixo do quarto tem tábuas desenhadas (não a faixa lisa antiga)",
+		room.get_node_or_null("Background/FloorExtension") == null)
 	_check("luzinhas nerd (cursor, PC, servidor)", room.get_node_or_null("Background/NerdLights") != null)
+	_check("celular (20:9 e 16:9) fica em pé", PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 2400)) == "vertical"
+		and PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 1920)) == "vertical")
+	_check("tablet (16:10 e 4:3) gira sozinho", PimpolhoScreenLayout.mode_for_screen(Vector2(1600, 2560)) == "auto"
+		and PimpolhoScreenLayout.mode_for_screen(Vector2(1536, 2048)) == "auto")
 	var before := layout.mode
 	room.chat._run_command("/tela horizontal")
 	_check("/tela horizontal trava deitado", layout.mode == "horizontal")
 	room.chat._run_command("/tela " + before)
 	_check("/tela volta ao modo de antes", layout.mode == before)
+
+# ---------------------------------------------------------------------------
+# 15. PC de casa como principal, Render de reserva
+# ---------------------------------------------------------------------------
+func _test_server_fallback() -> void:
+	var c := PimpolhoBrainClient.new()
+	c.autoconnect = false
+	var saved := ConfigFile.new()
+	var had_config := saved.load(PimpolhoBrainClient.CONFIG_PATH) == OK
+	c.url = "wss://nuvem.exemplo/ws"
+	c.token = "senha-nuvem"
+	c.configure("wss://pc.exemplo/ws", "senha-pc")
+	_check("/core novo: o endereço antigo (nuvem) vira a reserva",
+		c.url == "wss://pc.exemplo/ws" and c.reserve_url == "wss://nuvem.exemplo/ws" and c.reserve_token == "senha-nuvem")
+	_check("começa no principal", c.active == "principal" and c.current_url() == "wss://pc.exemplo/ws")
+	c._on_attempt_failed()
+	_check("PC não respondeu: vai pra reserva com a senha dela",
+		c.active == "reserva" and c.current_url() == "wss://nuvem.exemplo/ws" and c.current_token() == "senha-nuvem")
+	c._on_attempt_failed()
+	_check("reserva também falhou: tenta o PC de novo", c.active == "principal")
+	# PC desligado pelo Tailscale: aceita a conexão e nunca responde. Sem timeout nosso,
+	# ficava "conectando" pra sempre e nunca ia pra reserva.
+	var mute := TCPServer.new()
+	var port := 0
+	for p in range(47310, 47330):
+		if mute.listen(p, "127.0.0.1") == OK:
+			port = p
+			break
+	var real_url := c.url
+	c.url = "ws://127.0.0.1:%d/ws" % port
+	c.connect_to_core()
+	var held := []  # segura a conexão aceita: solta, ela fecharia
+	for i in 5:
+		c._process(0.05)
+		OS.delay_msec(20)
+		if mute.is_connection_available():
+			held.append(mute.take_connection())  # aceita e fica quieto
+	_check("PC mudo: ainda conectando, no principal", c.is_connecting() and c.active == "principal")
+	c._process(c.PRIMARY_TIMEOUT + 1.0)
+	_check("PC mudo: passou o tempo, desiste e vai pra reserva", c.active == "reserva" and not c.is_connecting())
+	mute.stop()
+	c.url = real_url
+	c.active = "principal"
+	c.set_server_mode("principal")
+	c._on_attempt_failed()
+	_check("modo só principal: não troca sozinho", c.active == "principal")
+	c.set_server_mode("reserva")
+	_check("modo só reserva: usa a nuvem", c.active == "reserva" and c.current_url() == "wss://nuvem.exemplo/ws")
+	c.set_server_mode("auto")
+	_check("voltar pro automático começa no principal", c.active == "principal")
+	_check("sem conexão não testa o principal", not c.should_probe(1000.0))
+	c.configure("wss://pc2.exemplo/ws", "x")
+	_check("trocar o principal mantém a reserva que já existia", c.reserve_url == "wss://nuvem.exemplo/ws")
+	c._socket.close()
+	c.free()
+	if had_config:
+		saved.save(PimpolhoBrainClient.CONFIG_PATH)  # devolve a configuração de antes do teste
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PimpolhoBrainClient.CONFIG_PATH))
+
+	_check("comando_app servidor_auto é aceito", room.brain_actions.apply("comando_app", {"comando": "servidor_auto"}))
+	_check("comando_app inventado é recusado", not room.brain_actions.apply("comando_app", {"comando": "explodir"}))
+	room.chat._run_command("/servidor")
+	_check("/servidor mostra o modo e qual está em uso", room.chat.is_panel_visible() and "Modo" in room.chat._panel_text.text)
+	_check("painel escurece o fundo", room.chat._dim.visible)
+	room.chat._close_panel()
+	_check("fechar o painel some com o fundo escuro", not room.chat.is_panel_visible() and not room.chat._dim.visible)
+	var linked: String = room.chat.linkify("veja https://exemplo.com/a. [x]")
+	_check("link vira tocável e colchete fica escapado",
+		"[url=https://exemplo.com/a]" in linked and "[lb]x]" in linked and linked.ends_with(". [lb]x]"))
