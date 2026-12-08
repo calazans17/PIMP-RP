@@ -48,6 +48,11 @@ const PROBE_EVERY := 120.0
 const PROBE_TIMEOUT := 15.0
 const IDLE_BEFORE_SWITCH := 30.0
 var _attempting := false
+## Quando a tentativa atual começou e quanto ela pode esperar. O Godot não tem
+## timeout de conexão no WebSocketPeer: com o PC desligado, o Tailscale não recusa,
+## só não responde, e a tentativa ficava "conectando" pra sempre (nunca ia pra reserva).
+var _attempt_started := 0.0
+var _attempt_timeout := HANDSHAKE_TIMEOUT
 var _failures_in_row := 0
 var _probe: WebSocketPeer
 var _probe_started := 0.0
@@ -99,7 +104,8 @@ func connect_to_core() -> void:
 	_socket = WebSocketPeer.new()
 	_attempting = true
 	var quick := active == "principal" and has_reserve() and server_mode == "auto"
-	_socket.set("handshake_timeout", PRIMARY_TIMEOUT if quick else HANDSHAKE_TIMEOUT)
+	_attempt_timeout = PRIMARY_TIMEOUT if quick else HANDSHAKE_TIMEOUT
+	_attempt_started = _clock
 	_socket.inbound_buffer_size = 8 << 20  # fala com áudio (WAV em base64)
 	_socket.outbound_buffer_size = 4 << 20  # áudio de até 30 s
 	var err := _socket.connect_to_url(current_url())
@@ -246,6 +252,9 @@ func _process(delta: float) -> void:
 	_clock += delta
 	_socket.poll()
 	var state := _socket.get_ready_state()
+	if state == WebSocketPeer.STATE_CONNECTING and attempt_expired(_clock):
+		_give_up_attempt()
+		return
 
 	if state == WebSocketPeer.STATE_OPEN:
 		if not _was_open:
@@ -282,6 +291,19 @@ func _process(delta: float) -> void:
 			connect_to_core()
 		elif autoconnect and _retry_at == 0.0:
 			_schedule_retry()
+
+## A tentativa de conectar passou do tempo (servidor que não responde nem recusa)?
+func attempt_expired(now: float) -> bool:
+	return _attempting and now - _attempt_started > _attempt_timeout
+
+## Desiste da tentativa travada: conta como falha (no automático, vai pro outro servidor).
+func _give_up_attempt() -> void:
+	print("🧠 %s não respondeu em %d s: desistindo dessa tentativa." % [active, int(_attempt_timeout)])
+	_socket.close()
+	_socket = WebSocketPeer.new()
+	_attempting = false
+	_on_attempt_failed()
+	_schedule_retry()
 
 func _schedule_retry() -> void:
 	_retry_at = _clock + _retry_delay

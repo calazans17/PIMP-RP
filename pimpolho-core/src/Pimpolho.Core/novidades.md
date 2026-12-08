@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 08/12/2026 — Reserva consertada: com o PC desligado eu ficava esperando ele pra sempre e nunca ia pra nuvem. Agora desisto do PC em 20 segundos e vou pra reserva sozinho.
 - 08/12/2026 — Botões de cima novos: Ouvir e Atualizar viraram botões redondos só com ícone, no estilo dos de baixo (Ouvir fica verde ligado; Atualizar gira procurando e fica verde com versão nova), e descem abaixo da câmera do celular. Enquanto conecto, o selo diz se tô chamando o PC ou acordando a nuvem.
 - 08/12/2026 — Respondo mais rápido: começo a falar assim que a minha frase fica pronta, sem esperar eu terminar de decidir a carinha, a ação e o que guardar.
 - 08/12/2026 — Dá pra me interromper: com o Ouvir ligado, fala por cima de mim que eu calo e te escuto; ou toca em mim que eu paro de falar (quieto, eu dou um pulinho). Bato palma? Me assusto. Duas palmas: eu atendo. E quando entendo que é comigo faço um bip na hora.

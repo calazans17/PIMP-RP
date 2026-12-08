@@ -47,7 +47,7 @@ const ECHO_COOLDOWN := 0.6
 ## Duas palmas dentro disso = chamou ele.
 const CLAP_WINDOW := 0.8
 ## Quanto esperar o Core acordar com uma mensagem na fila.
-const WAKE_TIMEOUT := 90.0
+const WAKE_TIMEOUT := 120.0  # PC mudo (20 s) + nuvem acordando (até 75 s), com folga
 
 var _input: LineEdit
 var _send_button: Button

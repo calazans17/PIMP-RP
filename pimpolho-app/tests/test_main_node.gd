@@ -956,6 +956,29 @@ func _test_server_fallback() -> void:
 		c.active == "reserva" and c.current_url() == "wss://nuvem.exemplo/ws" and c.current_token() == "senha-nuvem")
 	c._on_attempt_failed()
 	_check("reserva também falhou: tenta o PC de novo", c.active == "principal")
+	# PC desligado pelo Tailscale: aceita a conexão e nunca responde. Sem timeout nosso,
+	# ficava "conectando" pra sempre e nunca ia pra reserva.
+	var mute := TCPServer.new()
+	var port := 0
+	for p in range(47310, 47330):
+		if mute.listen(p, "127.0.0.1") == OK:
+			port = p
+			break
+	var real_url := c.url
+	c.url = "ws://127.0.0.1:%d/ws" % port
+	c.connect_to_core()
+	var held := []  # segura a conexão aceita: solta, ela fecharia
+	for i in 5:
+		c._process(0.05)
+		OS.delay_msec(20)
+		if mute.is_connection_available():
+			held.append(mute.take_connection())  # aceita e fica quieto
+	_check("PC mudo: ainda conectando, no principal", c.is_connecting() and c.active == "principal")
+	c._process(c.PRIMARY_TIMEOUT + 1.0)
+	_check("PC mudo: passou o tempo, desiste e vai pra reserva", c.active == "reserva" and not c.is_connecting())
+	mute.stop()
+	c.url = real_url
+	c.active = "principal"
 	c.set_server_mode("principal")
 	c._on_attempt_failed()
 	_check("modo só principal: não troca sozinho", c.active == "principal")
