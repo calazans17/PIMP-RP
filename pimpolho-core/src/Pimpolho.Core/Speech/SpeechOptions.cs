@@ -45,12 +45,15 @@ public sealed class SpeechOptions
     public string KokoroVoices { get; set; } = "/opt/kokoro/voices.bin";
     /// <summary>pf_dora (feminina), pm_alex ou pm_santa (masculinas).</summary>
     public string KokoroVoice { get; set; } = "pf_dora";
-    /// <summary>Velocidade no Kokoro; o andamento final é KokoroSpeed x KokoroTone (0,7 x 1,3 ≈ 0,91: um pouco devagar).</summary>
-    public double KokoroSpeed { get; set; } = 0.7;
-    /// <summary>Tom do Pimpolho no Kokoro (1,3 ≈ 4,5 semitons mais agudo: vozinha de robozinho, sem distorcer).</summary>
-    public double KokoroTone { get; set; } = 1.3;
-    /// <summary>Pique robozinho (0 = voz limpa, 1 = bem robô): metálico leve feito no kokoro_servidor.py.</summary>
-    public double KokoroRobo { get; set; } = 0.55;
+    /// <summary>Velocidade no Kokoro; o andamento final é KokoroSpeed x KokoroTone (0,8 x 1,22 ≈ 0,98).</summary>
+    public double KokoroSpeed { get; set; } = 0.8;
+    /// <summary>Tom do Pimpolho no Kokoro (1,22 ≈ 3,5 semitons mais agudo: vozinha de bichinho, sem distorcer).</summary>
+    public double KokoroTone { get; set; } = 1.22;
+    /// <summary>
+    /// Metálico de robô (0 = voz natural, 1 = bem robô), feito no kokoro_servidor.py. Desligado:
+    /// o dono preferiu a voz natural; o "pique robozinho" fica nos bipes do app.
+    /// </summary>
+    public double KokoroRobo { get; set; } = 0;
 
     public bool UsesKokoro => string.Equals(Engine, "kokoro", StringComparison.OrdinalIgnoreCase);
 
