@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 08/12/2026 — Respondo mais rápido: começo a falar assim que a minha frase fica pronta, sem esperar eu terminar de decidir a carinha, a ação e o que guardar.
 - 08/12/2026 — Dá pra me interromper: com o Ouvir ligado, fala por cima de mim que eu calo e te escuto; ou toca em mim que eu paro de falar (quieto, eu dou um pulinho). Bato palma? Me assusto. Duas palmas: eu atendo. E quando entendo que é comigo faço um bip na hora.
 - 08/12/2026 — Tela do celular arrumada: o piso vai até a barra (sem faixa lisa embaixo), no celular eu fico sempre em pé (só no tablet eu giro) e os botões de cima (Ouvir e Atualizar) ficaram lado a lado, no mesmo estilo.
 - 08/12/2026 — Tela deitada arrumada: mostro meu quarto inteiro (antes cortava a janela no meio) com os botões no tamanho normal, e voltar em pé fica certinho.

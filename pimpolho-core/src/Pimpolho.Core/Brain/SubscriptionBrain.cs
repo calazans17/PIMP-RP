@@ -93,7 +93,11 @@ public sealed class SubscriptionMind : IDisposable
     public async Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var (reply, problem) = await AskTurnAsync(await BuildMessageAsync(turn, sink, ct), newTurn: true, ct);
+        // A fala sai assim que o texto dela termina de chegar, sem esperar o resto da resposta.
+        var early = new EarlySpeech(fala => Call(sink, "falar", new() { ["texto"] = Trim(fala) }, ct),
+            () => _logger.LogInformation("Fala adiantada em {Ms} ms", clock.ElapsedMilliseconds));
+        var (reply, problem) = await AskTurnAsync(await BuildMessageAsync(turn, sink, ct), newTurn: true, ct, early);
+        await early.WaitAsync();
         _logger.LogInformation("Resposta do Claude Code em {Ms} ms", clock.ElapsedMilliseconds);
         _timings?.Record("cerebro", clock.ElapsedMilliseconds);
 
@@ -110,7 +114,7 @@ public sealed class SubscriptionMind : IDisposable
             }, ct);
             return;
         }
-        await Apply(reply, sink, ct);
+        await Apply(reply, sink, ct, early.Spoken);
 
         // Conversa recente + cópia pro celular (o disco do servidor pode ser apagado ao reiniciar).
         _memory.RecordExchange(turn.Text, Str(reply, "fala") ?? "");
@@ -119,7 +123,8 @@ public sealed class SubscriptionMind : IDisposable
     }
 
     /// <summary>Uma pergunta ao Claude Code, com a fila (uma por vez) e a nova tentativa sem --resume.</summary>
-    private async Task<(JsonObject? Reply, string Problem)> AskTurnAsync(string message, bool newTurn, CancellationToken ct)
+    private async Task<(JsonObject? Reply, string Problem)> AskTurnAsync(string message, bool newTurn, CancellationToken ct,
+        EarlySpeech? early = null)
     {
         await _lock.WaitAsync(ct);
         JsonObject? reply;
@@ -135,14 +140,14 @@ public sealed class SubscriptionMind : IDisposable
                 _turns = 0;
             }
 
-            (reply, problem) = await AskAsync(message, ct);
+            (reply, problem) = await AskAsync(message, ct, early);
             if (reply is null && _sessionId is not null && !LooksLikeAuth(problem))
             {
                 // A sessão antiga pode ter sumido (servidor reiniciou): tenta uma vez do zero.
                 _logger.LogWarning("Claude Code falhou com --resume ({Problem}); recomeçando a conversa", problem);
                 CloseProcess();
                 SetSession(null);
-                (reply, problem) = await AskAsync(message, ct);
+                (reply, problem) = await AskAsync(message, ct, early);
             }
             if (reply is not null) _turns++;
             _lastUse = DateTime.UtcNow;
@@ -151,7 +156,7 @@ public sealed class SubscriptionMind : IDisposable
         return (reply, problem);
     }
 
-    private async Task<(JsonObject? Reply, string Problem)> AskAsync(string message, CancellationToken ct)
+    private async Task<(JsonObject? Reply, string Problem)> AskAsync(string message, CancellationToken ct, EarlySpeech? early)
     {
         IClaudeProcess process;
         try
@@ -162,7 +167,10 @@ public sealed class SubscriptionMind : IDisposable
         {
             return (null, "não consegui abrir o Claude Code: " + ex.Message);
         }
-        var root = await process.SendAsync(message, TimeSpan.FromSeconds(_options.SubscriptionTimeoutSeconds), ct);
+        var timeout = TimeSpan.FromSeconds(_options.SubscriptionTimeoutSeconds);
+        var root = early is null
+            ? await process.SendAsync(message, timeout, ct)
+            : await process.SendAsync(message, timeout, ct, early.Feed);
         var reply = Parse(root, out var sessionId, out var problem);
         if (sessionId is not null) SetSession(sessionId);
         if (reply is null || !process.IsAlive) CloseProcess();
@@ -194,6 +202,7 @@ public sealed class SubscriptionMind : IDisposable
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose",
+            "--include-partial-messages",  // a resposta chega em pedaços: a fala sai antes do fim
             "--tools", tools,
             "--json-schema", BuildSchema(_repos, _routines is not null, _email).ToJsonString(),
             "--system-prompt", SubscriptionPrompt.Build(_memory.PromptBlock(), _repos.Count > 0, _routines is not null, _email),
@@ -298,7 +307,7 @@ public sealed class SubscriptionMind : IDisposable
         return new JsonObject { ["fala"] = text.Trim() };
     }
 
-    private async Task Apply(JsonObject reply, IActionSink sink, CancellationToken ct)
+    private async Task Apply(JsonObject reply, IActionSink sink, CancellationToken ct, bool spoken = false)
     {
         var fact = Str(reply, "lembrar");
         if (fact is not null && _memory.Add(fact))
@@ -308,9 +317,10 @@ public sealed class SubscriptionMind : IDisposable
         if (emotion is not null && emotion != "nenhuma")
             await Call(sink, "mostrar_emocao", new() { ["emocao"] = emotion }, ct);
 
+        // Já falou adiantado (EarlySpeech): não repete.
         var speech = Str(reply, "fala");
-        if (speech is not null)
-            await Call(sink, "falar", new() { ["texto"] = speech.Length > 300 ? speech[..300] : speech }, ct);
+        if (speech is not null && !spoken)
+            await Call(sink, "falar", new() { ["texto"] = Trim(speech) }, ct);
 
         var action = Str(reply, "acao");
         if (action is not null && action != "nenhuma")
@@ -407,6 +417,8 @@ public sealed class SubscriptionMind : IDisposable
     }
 
     private static string Cut(string text, int max) => text.Length > max ? text[..max] : text;
+
+    private static string Trim(string speech) => speech.Length > 300 ? speech[..300] : speech;
 
     private static string? Str(JsonObject obj, string key) =>
         obj[key] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;

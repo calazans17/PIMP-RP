@@ -16,6 +16,13 @@ public interface IClaudeProcess : IDisposable
     /// Se o processo morrer ou passar do tempo, devolve um result com is_error = true.
     /// </summary>
     Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>
+    /// Igual, mas vai entregando em <paramref name="onAnswer"/> os pedaços do JSON da resposta
+    /// (o StructuredOutput) enquanto ele é escrito: dá pra começar a falar antes do fim do turno.
+    /// </summary>
+    Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct, Action<string> onAnswer) =>
+        SendAsync(text, timeout, ct);
 }
 
 public interface IClaudeProcessFactory
@@ -43,6 +50,8 @@ public sealed class ClaudeProcess : IClaudeProcess
     private readonly StringBuilder _stderr = new();
     private readonly object _gate = new();
     private TaskCompletionSource<JsonObject>? _pending;
+    private Action<string>? _onAnswer;
+    private int? _answerBlock;  // índice do bloco StructuredOutput no turno atual
 
     public ClaudeProcess(string command, IReadOnlyList<string> args, string workDir, ILogger logger,
         IReadOnlyDictionary<string, string>? env = null)
@@ -90,13 +99,18 @@ public sealed class ClaudeProcess : IClaudeProcess
         }
     }
 
-    public async Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct)
+    public Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct) =>
+        SendAsync(text, timeout, ct, null);
+
+    public async Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct, Action<string>? onAnswer)
     {
         var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             if (_pending is not null) return Error("já existe uma mensagem esperando resposta");
             _pending = tcs;
+            _onAnswer = onAnswer;
+            _answerBlock = null;
         }
         if (!IsAlive)
         {
@@ -145,13 +159,20 @@ public sealed class ClaudeProcess : IClaudeProcess
                 JsonObject? msg;
                 try { msg = JsonNode.Parse(line) as JsonObject; }
                 catch (JsonException) { continue; }
-                if (msg?["type"]?.GetValue<string>() != "result") continue;
+                var type = msg?["type"]?.GetValue<string>();
+                if (type == "stream_event")
+                {
+                    ForwardAnswer(msg!["event"] as JsonObject);
+                    continue;
+                }
+                if (type != "result") continue;
 
                 TaskCompletionSource<JsonObject>? pending;
                 lock (_gate)
                 {
                     pending = _pending;
                     _pending = null;
+                    _onAnswer = null;
                 }
                 pending?.TrySetResult(msg);
             }
@@ -163,6 +184,38 @@ public sealed class ClaudeProcess : IClaudeProcess
         Fail("o Claude Code fechou");
     }
 
+    /// <summary>
+    /// Com --include-partial-messages, a resposta chega em pedaços: um content_block_start do
+    /// tool_use "StructuredOutput" e depois input_json_delta com o JSON parcial. Outros blocos
+    /// (texto, ferramentas de e-mail) não interessam.
+    /// </summary>
+    private void ForwardAnswer(JsonObject? ev)
+    {
+        if (ev is null) return;
+        Action<string>? onAnswer;
+        lock (_gate) onAnswer = _onAnswer;
+        if (onAnswer is null) return;
+        var index = ev["index"] is JsonValue iv && iv.TryGetValue<int>(out var i) ? i : -1;
+        switch (ev["type"]?.GetValue<string>())
+        {
+            case "content_block_start":
+                if (ev["content_block"]?["name"]?.GetValue<string>() == "StructuredOutput")
+                    lock (_gate) _answerBlock = index;
+                break;
+            case "content_block_delta":
+                int? block;
+                lock (_gate) block = _answerBlock;
+                if (block != index || ev["delta"] is not JsonObject delta) return;
+                if (delta["type"]?.GetValue<string>() != "input_json_delta") return;
+                if (delta["partial_json"] is JsonValue pv && pv.TryGetValue<string>(out var part) && part.Length > 0)
+                {
+                    try { onAnswer(part); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Pedaço da resposta não foi tratado"); }
+                }
+                break;
+        }
+    }
+
     private void Fail(string reason)
     {
         TaskCompletionSource<JsonObject>? pending;
@@ -170,6 +223,7 @@ public sealed class ClaudeProcess : IClaudeProcess
         {
             pending = _pending;
             _pending = null;
+            _onAnswer = null;
         }
         if (pending is null) return;
         string stderr;

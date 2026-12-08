@@ -20,6 +20,11 @@ public class SubscriptionBrainTests : IDisposable
         public List<List<string>> Starts { get; } = [];
         public List<string> Messages { get; } = [];
         public bool KillAfterNext { get; set; }
+        /// <summary>Pedaços do JSON da resposta, entregues antes do result (como o --include-partial-messages).</summary>
+        public Queue<string[]> Partials { get; } = new();
+        /// <summary>Ações que o app já tinha recebido quando o result chegou.</summary>
+        public RecordingSink? Sink { get; set; }
+        public List<int> ActionsBeforeResult { get; } = [];
 
         public IClaudeProcess Start(string command, IReadOnlyList<string> args, string workDir,
             IReadOnlyDictionary<string, string>? env = null)
@@ -37,6 +42,14 @@ public class SubscriptionBrainTests : IDisposable
                 owner.Messages.Add(text);
                 if (owner.KillAfterNext) { IsAlive = false; owner.KillAfterNext = false; }
                 return Task.FromResult(owner._results.Dequeue());
+            }
+
+            public Task<JsonObject> SendAsync(string text, TimeSpan timeout, CancellationToken ct, Action<string> onAnswer)
+            {
+                if (owner.Partials.TryDequeue(out var parts))
+                    foreach (var part in parts) onAnswer(part);
+                owner.ActionsBeforeResult.Add(owner.Sink?.Actions.Count ?? 0);
+                return SendAsync(text, timeout, ct);
             }
 
             public void Dispose() => IsAlive = false;
@@ -278,6 +291,61 @@ public class SubscriptionBrainTests : IDisposable
     }
 
     [Fact]
+    public async Task Fala_sai_assim_que_o_texto_dela_fecha_sem_esperar_o_resto()
+    {
+        var fake = new FakeClaude(Ok("s", Reply("Oi! \"Tudo\" bem?", "feliz")));
+        // A fala é o primeiro campo; as aspas escapadas não podem cortar o texto no meio.
+        fake.Partials.Enqueue(["{\"fala\": \"Oi! \\\"Tu", "do\\\" bem?\"", ", \"emocao\": \"fel"]);
+        var sink = new RecordingSink();
+        fake.Sink = sink;
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+
+        await factory.Create().HandleAsync(new BrainTurn("oi", null), sink, default);
+
+        Assert.Equal(1, fake.ActionsBeforeResult[0]);  // falou antes do result chegar
+        Assert.Equal("falar", sink.Actions[0].Name);
+        Assert.Equal("Oi! \"Tudo\" bem?", Assert.Single(sink.Actions, a => a.Name == "falar").Args["texto"]!.GetValue<string>());
+        Assert.Contains(sink.Actions, a => a.Name == "mostrar_emocao");
+    }
+
+    [Fact]
+    public async Task Sem_pedacos_a_fala_sai_no_fim_como_antes()
+    {
+        var fake = new FakeClaude(Ok("s", Reply("Beleza.", "feliz")));
+        fake.Partials.Enqueue(["{\"fala\": \"Bele"]);  // não fechou: espera o result
+        var sink = new RecordingSink();
+        fake.Sink = sink;
+        var (mind, factory) = Create(fake);
+        using var _ = mind;
+
+        await factory.Create().HandleAsync(new BrainTurn("oi", null), sink, default);
+
+        Assert.Equal(0, fake.ActionsBeforeResult[0]);
+        Assert.Equal("Beleza.", Assert.Single(sink.Actions, a => a.Name == "falar").Args["texto"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("{\"fala\": \"Oi", null)]
+    [InlineData("{\"fala\": \"Oi!\"", "Oi!")]
+    [InlineData("{\"fala\":\"linha\\nnova\", \"x\"", "linha\nnova")]
+    [InlineData("{\"fala\": \"barra \\\\\"", "barra \\")]
+    [InlineData("{\"emocao\": \"feliz\"", null)]
+    [InlineData("{\"fala\"", null)]
+    public void Acha_a_fala_no_json_pela_metade(string json, string? fala)
+    {
+        Assert.Equal(fala, EarlySpeech.FindFala(json));
+    }
+
+    [Fact]
+    public void Pede_a_resposta_em_pedacos()
+    {
+        var (mind, _) = Create(new FakeClaude());
+        using var _m = mind;
+        Assert.Contains("--include-partial-messages", mind.BuildArgs(null));
+    }
+
+    [Fact]
     public void Sem_ferramentas_quando_configurado_vazio()
     {
         var (mind, _) = Create(new FakeClaude(), new PimpolhoOptions { DataDir = _dir.Path, SubscriptionTools = "", SubscriptionModel = "" });
@@ -345,6 +413,31 @@ public class ClaudeProcessTests : IDisposable
         Assert.Equal("resposta 1", first["result"]!.GetValue<string>());
         Assert.Equal("resposta 2", second["result"]!.GetValue<string>());
         Assert.True(process.IsAlive);
+    }
+
+    [Fact]
+    public async Task Entrega_so_os_pedacos_do_bloco_da_resposta()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // Imita o --include-partial-messages: um bloco de texto, o bloco StructuredOutput
+        // em pedaços e o result no fim.
+        var script = Script("""
+            read line
+            echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text"}}}'
+            echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pensando"}}}'
+            echo '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"StructuredOutput"}}}'
+            echo '{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"fala\\": \\"Oi"}}}'
+            echo '{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"!\\"}"}}}'
+            echo '{"type":"result","is_error":false,"session_id":"s","result":"ok"}'
+            read line
+            """);
+        using var process = new ClaudeProcess(script, [], _dir.Path, NullLogger.Instance);
+        var parts = new List<string>();
+
+        var result = await process.SendAsync("oi", TimeSpan.FromSeconds(10), default, parts.Add);
+
+        Assert.Equal(["{\"fala\": \"Oi", "!\"}"], parts);
+        Assert.Equal("ok", result["result"]!.GetValue<string>());
     }
 
     [Fact]
