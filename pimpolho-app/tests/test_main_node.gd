@@ -115,7 +115,15 @@ func _ready() -> void:
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
-	get_tree().quit(1 if _fail > 0 else 0)
+	# Desmonta tudo (quarto, microfone, tweens) e deixa a árvore assentar antes de sair:
+	# no CI o Godot às vezes abortava ao fechar com tudo ainda montado, mesmo com os testes verdes.
+	var code := 1 if _fail > 0 else 0
+	for child in get_tree().root.get_children():
+		if child != self:
+			child.queue_free()
+	for i in 3:
+		await get_tree().process_frame
+	get_tree().quit(code)
 
 # ---------------------------------------------------------------------------
 # 1. PimpolhoNeeds
