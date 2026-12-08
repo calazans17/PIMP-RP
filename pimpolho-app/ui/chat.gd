@@ -90,6 +90,9 @@ const RINGS := 12
 const RING_EVERY := 2.5
 
 const ACCENT := Color(0.56, 0.44, 0.98)
+## Pílulas de cima: escura (normal) e verde (versão nova baixada, toca pra reabrir).
+const PILL_COLOR := Color(0.08, 0.09, 0.15, 0.88)
+const READY_COLOR := Color(0.2, 0.62, 0.38)
 const BUBBLE_COLOR := Color(1, 1, 1, 0.96)
 const MIC_COLOR := Color(0.22, 0.68, 0.62)
 const REC_COLOR := Color(0.9, 0.3, 0.36)
@@ -138,7 +141,8 @@ func setup() -> void:
 	var updater := get_node_or_null("/root/Atualizador")
 	if updater != null:
 		updater.update_ready.connect(func(v):
-			_update_button.text = "Reabrir (v%d)" % v
+			_update_button.text = "Reabrir"
+			_paint_pill(_update_button, READY_COLOR)
 			if _reopen_when_ready:
 				_reopen_when_ready = false
 				update_now()  # pedido por voz: já fecha pra reabrir na versão nova
@@ -411,10 +415,8 @@ func _update_listen_button() -> void:
 	if _listen_button == null:
 		return
 	var on := listener != null and listener.enabled
-	_listen_button.text = ("● Ouvindo" if listener.is_speaking() else "Ouvindo") if on else "Ouvir"
-	var style := _listen_button.get_theme_stylebox("normal") as StyleBoxFlat
-	if style != null:
-		style.bg_color = ACCENT if on else Color(0.08, 0.09, 0.15, 0.85)
+	_listen_button.text = ("Ouvindo..." if listener.is_speaking() else "Ouvindo") if on else "Ouvir"
+	_paint_pill(_listen_button, ACCENT if on else PILL_COLOR)
 
 ## Status do Pimpolho + versão do app (pra ele saber em que versão está).
 func _status() -> Dictionary:
@@ -440,11 +442,11 @@ func update_now() -> void:
 		show_speech("Vou fechar pra me atualizar. Abre o app de novo!", 3.0)
 		get_tree().create_timer(2.5).timeout.connect(func(): get_tree().quit())
 		return
-	_update_button.text = "Procurando..."
+	_update_button.text = "Buscando..."
 	updater.check_now()
 	get_tree().create_timer(15.0).timeout.connect(func():
 		if updater.pending_version == 0:
-			_update_button.text = "⟳ Atualizar"
+			_update_button.text = "Atualizar"
 			show_speech("Já estou na versão mais nova (v%d)." % updater.running_version, 3.0)
 	)
 
@@ -714,70 +716,47 @@ func _build_ui() -> void:
 	add_child(_root)
 
 	# Selo de conexão no canto de cima ("● assinatura" / "● sem Core").
-	var chip := _make_panel(Color(0.08, 0.09, 0.15, 0.75))
-	(chip.get_theme_stylebox("panel") as StyleBoxFlat).set_corner_radius_all(18)
-	(chip.get_theme_stylebox("panel") as StyleBoxFlat).set_content_margin_all(8)
-	chip.position = Vector2(16, 16)
+	# Mesmo formato das pílulas da direita (altura, cantos, borda).
+	var chip := _make_panel(PILL_COLOR)
+	var chip_style := chip.get_theme_stylebox("panel") as StyleBoxFlat
+	chip_style.set_corner_radius_all(25)
+	chip_style.content_margin_left = 16
+	chip_style.content_margin_right = 18
+	chip_style.content_margin_top = 0
+	chip_style.content_margin_bottom = 0
+	chip_style.border_color = Color(1, 1, 1, 0.1)
+	chip_style.set_border_width_all(1)
+	chip.custom_minimum_size = Vector2(0, 50)
+	chip.position = Vector2(16, 14)
 	var chip_row := HBoxContainer.new()
-	chip_row.add_theme_constant_override("separation", 6)
+	chip_row.add_theme_constant_override("separation", 8)
+	chip_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	chip.add_child(chip_row)
 	_status_dot = Label.new()
 	_status_dot.text = "●"
 	_status_dot.add_theme_font_size_override("font_size", 16)
 	chip_row.add_child(_status_dot)
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 18)
+	_status_label.add_theme_font_size_override("font_size", 19)
 	_status_label.add_theme_color_override("font_color", Color(0.88, 0.9, 1.0))
 	chip_row.add_child(_status_label)
 	_root.add_child(chip)
 
-	# Botão "Atualizar" (canto de cima à direita): procura versão nova do app agora.
-	_update_button = Button.new()
-	_update_button.text = "⟳ Atualizar"
-	_update_button.focus_mode = Control.FOCUS_NONE
-	_update_button.add_theme_font_size_override("font_size", 18)
-	_update_button.add_theme_color_override("font_color", Color.WHITE)
-	var button_style := StyleBoxFlat.new()
-	button_style.bg_color = ACCENT
-	button_style.set_corner_radius_all(18)
-	button_style.content_margin_left = 14
-	button_style.content_margin_right = 14
-	button_style.content_margin_top = 8
-	button_style.content_margin_bottom = 8
-	for state in ["normal", "hover", "pressed", "focus"]:
-		_update_button.add_theme_stylebox_override(state, button_style)
-	_update_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_update_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_update_button.offset_left = -150
-	_update_button.offset_right = -16
-	_update_button.offset_top = 16
-	_update_button.offset_bottom = 58
-	_update_button.pressed.connect(update_now)
-	_root.add_child(_update_button)
-
-	# Botão "Ouvir" (embaixo do Atualizar): liga/desliga o modo ouvinte.
-	_listen_button = Button.new()
-	_listen_button.text = "Ouvir"
-	_listen_button.focus_mode = Control.FOCUS_NONE
-	_listen_button.add_theme_font_size_override("font_size", 18)
-	_listen_button.add_theme_color_override("font_color", Color.WHITE)
-	var listen_style := StyleBoxFlat.new()
-	listen_style.bg_color = Color(0.08, 0.09, 0.15, 0.85)
-	listen_style.set_corner_radius_all(18)
-	listen_style.content_margin_left = 14
-	listen_style.content_margin_right = 14
-	listen_style.content_margin_top = 8
-	listen_style.content_margin_bottom = 8
-	for state in ["normal", "hover", "pressed", "focus"]:
-		_listen_button.add_theme_stylebox_override(state, listen_style)
-	_listen_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_listen_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_listen_button.offset_left = -150
-	_listen_button.offset_right = -16
-	_listen_button.offset_top = 68
-	_listen_button.offset_bottom = 110
+	# Canto de cima à direita: "Ouvir" e "Atualizar" lado a lado, mesmo formato (pílula
+	# com ícone desenhado em código: símbolo de fonte nem sempre existe no celular).
+	var top_buttons := HBoxContainer.new()
+	top_buttons.add_theme_constant_override("separation", 10)
+	top_buttons.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	top_buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top_buttons.offset_right = -16
+	top_buttons.offset_top = 14
+	_root.add_child(top_buttons)
+	_listen_button = _icon_pill("Ouvir", "ear")
 	_listen_button.pressed.connect(_on_listen_pressed)
-	_root.add_child(_listen_button)
+	top_buttons.add_child(_listen_button)
+	_update_button = _icon_pill("Atualizar", "refresh")
+	_update_button.pressed.connect(update_now)
+	top_buttons.add_child(_update_button)
 
 	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
 	_bar = PanelContainer.new()
@@ -965,6 +944,37 @@ func _pill_button(text: String, color: Color) -> Button:
 	button.add_theme_color_override("font_color", Color(1, 1, 1))
 	return button
 
+## Pílula de cima (Ouvir/Atualizar): texto + ícone desenhado à esquerda.
+func _icon_pill(text: String, icon: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(0, 50)
+	button.add_theme_font_size_override("font_size", 19)
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	_paint_pill(button, PILL_COLOR)
+	var drawer := Control.new()
+	drawer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drawer.position = Vector2(12, 13)
+	drawer.size = Vector2(24, 24)
+	drawer.set_meta("icon", icon)
+	drawer.draw.connect(func(): _draw_icon(drawer))
+	button.add_child(drawer)
+	return button
+
+func _paint_pill(button: Button, color: Color) -> void:
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = color.lightened(0.1) if state == "hover" else color.darkened(0.15) if state == "pressed" else color
+		style.set_corner_radius_all(25)
+		style.content_margin_left = 44
+		style.content_margin_right = 18
+		style.border_color = Color(1, 1, 1, 0.1)
+		style.set_border_width_all(1)
+		button.add_theme_stylebox_override(state, style)
+
 ## Botão redondo com ícone desenhado em código (emoji nem sempre existe na
 ## fonte do celular, e assim o ícone fica nítido em qualquer tela).
 func _round_button(color: Color, icon: String) -> Button:
@@ -1003,6 +1013,16 @@ func _draw_icon(c: Control) -> void:
 			c.draw_line(m + Vector2(-7, 15), m + Vector2(7, 15), white, 3.0)
 		"stop":
 			c.draw_rect(Rect2(m - Vector2(9, 9), Vector2(18, 18)), white)
+		"ear":
+			# Ondinhas de som saindo de um ponto (ouvindo).
+			c.draw_circle(m + Vector2(-7, 0), 3.5, white)
+			c.draw_arc(m + Vector2(-7, 0), 8.0, -0.9, 0.9, 10, white, 2.5, true)
+			c.draw_arc(m + Vector2(-7, 0), 14.0, -0.8, 0.8, 12, white, 2.5, true)
+		"refresh":
+			# Setinha girando (atualizar).
+			c.draw_arc(m, 9.0, 0.6, TAU - 0.4, 24, white, 2.6, true)
+			var tip := m + Vector2(cos(0.6), sin(0.6)) * 9.0
+			c.draw_colored_polygon(PackedVector2Array([tip + Vector2(-6, -2), tip + Vector2(5, -4), tip + Vector2(2, 6)]), white)
 
 ## Gravando: botão vermelho com quadrado (parar e mandar). Parado: microfone.
 func _set_mic_recording(recording: bool) -> void:

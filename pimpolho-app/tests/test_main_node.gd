@@ -638,7 +638,7 @@ func _test_voice() -> void:
 	_check("autoload Atualizador existe e não baixa nada fora do celular",
 		upd != null and not upd.enabled())
 	chat.update_now()
-	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat._update_button.text == "⟳ Atualizar")
+	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat._update_button.text == "Atualizar")
 	_check("status leva a versão do app", chat._status().has("app"))
 
 	# Fala com áudio do Core (Piper): WAV vira AudioStreamWAV e a voz do celular não repete.
@@ -871,8 +871,13 @@ func _test_screen_layout() -> void:
 
 	var sides = room.get_node_or_null("Background/Sides")
 	_check("laterais do quarto com a decoração nerd", sides != null and sides.get_child_count() == 2)
+	_check("embaixo do quarto tem tábuas desenhadas (não a faixa lisa antiga)",
+		room.get_node_or_null("Background/FloorExtension") == null)
 	_check("luzinhas nerd (cursor, PC, servidor)", room.get_node_or_null("Background/NerdLights") != null)
-	_check("gira sozinho por padrão em qualquer aparelho", PimpolhoScreenLayout.default_mode() == "auto")
+	_check("celular (20:9 e 16:9) fica em pé", PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 2400)) == "vertical"
+		and PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 1920)) == "vertical")
+	_check("tablet (16:10 e 4:3) gira sozinho", PimpolhoScreenLayout.mode_for_screen(Vector2(1600, 2560)) == "auto"
+		and PimpolhoScreenLayout.mode_for_screen(Vector2(1536, 2048)) == "auto")
 	var before := layout.mode
 	room.chat._run_command("/tela horizontal")
 	_check("/tela horizontal trava deitado", layout.mode == "horizontal")

@@ -4,7 +4,7 @@ class_name PimpolhoScreenLayout
 ## (720x1280). Deitado, mostra o quarto INTEIRO no meio (antes cortava no meio da janela
 ## e do pôster, parecia bug) e as laterais ganham mais parede, piso e móveis (world/room_sides.gd).
 ##
-## Gira sozinho pelo sensor ("auto", o padrão) ou fica travado com /tela.
+## Gira sozinho pelo sensor ("auto", padrão no tablet) ou fica travado com /tela.
 ## Tudo em código, por isso chega pelo pacote de atualização sem APK novo.
 
 signal layout_changed(landscape: bool)
@@ -43,10 +43,17 @@ func _on_size_changed() -> void:
 	relayout()
 	get_tree().create_timer(0.35).timeout.connect(relayout)
 
-## Gira sozinho em qualquer aparelho: o tamanho em polegadas (dpi) vem errado em
-## alguns tablets e aí ele ficava travado em pé. Quem quiser travar usa /tela vertical.
+## Tablet gira sozinho; celular fica em pé. Decide pelo FORMATO da tela, não pelas
+## polegadas (o dpi vem errado em alguns aparelhos): celular é comprido (20:9 = 2,2;
+## 16:9 = 1,78) e tablet é mais quadrado (16:10 = 1,6; 4:3 = 1,33).
 static func default_mode() -> String:
-	return "auto"
+	return mode_for_screen(Vector2(DisplayServer.screen_get_size()))
+
+static func mode_for_screen(screen: Vector2) -> String:
+	if screen.x <= 0.0 or screen.y <= 0.0:
+		return "vertical"
+	var ratio := maxf(screen.x, screen.y) / minf(screen.x, screen.y)
+	return "auto" if ratio < 1.7 else "vertical"
 
 func set_mode(value: String, save := true) -> void:
 	if value not in MODES:
