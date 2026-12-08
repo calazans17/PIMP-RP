@@ -78,6 +78,15 @@ var _mic_icon: Control
 var _status_dot: Label
 var listener: PimpolhoListener
 var _listen_button: Button
+var _listen_icon: Control
+var _update_icon: Control
+## "Atualizar" | "Buscando..." | "Reabrir": o botão é só ícone, o estado fica aqui.
+var update_state := "Atualizar"
+var _chip: PanelContainer
+var _top_buttons: HBoxContainer
+## Espaço de cima que o celular usa (câmera/notch): a fileira de cima desce esse tanto.
+var _top_inset := 0.0
+const TOP_MARGIN := 14.0
 ## Trechos do modo ouvinte esperando o Core transcrever (o ouvido segue aberto enquanto isso).
 var _listen_ids: Array[String] = []
 var _last_clap := -10.0
@@ -148,8 +157,7 @@ func setup() -> void:
 	var updater := get_node_or_null("/root/Atualizador")
 	if updater != null:
 		updater.update_ready.connect(func(v):
-			_update_button.text = "Reabrir"
-			_paint_pill(_update_button, READY_COLOR)
+			set_update_state("Reabrir")
 			if _reopen_when_ready:
 				_reopen_when_ready = false
 				update_now()  # pedido por voz: já fecha pra reabrir na versão nova
@@ -162,8 +170,12 @@ func setup() -> void:
 func focus_input() -> void:
 	_input.grab_focus()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_follow_keyboard()
+	_follow_safe_area()
+	if brain_client != null and not brain_client.is_connected_to_core() and brain_client.has_pending():
+		_status_label.text = waking_text()
+	_spin_update_icon(delta)
 	_update_listener()
 	if _bubble.visible and pimpolho != null:
 		var head := pimpolho.get_global_transform_with_canvas().origin
@@ -332,13 +344,30 @@ func _submit(text: String = "") -> void:
 ## fila do BrainClient. Se não conectar a tempo, avisa e desiste dela.
 func _wait_for_core(id: String) -> void:
 	show_speech("Peraí, tô acordando meu cérebro... já te respondo.", 6.0)
-	_status_label.text = "acordando..."
+	_status_label.text = waking_text()
 	get_tree().create_timer(WAKE_TIMEOUT).timeout.connect(func():
 		if not brain_client.is_connected_to_core() and brain_client.has_pending():
 			brain_client.drop_pending()
 			brain_actions.end_turn(id)
 			show_speech("Não consegui acordar meu cérebro. Tenta de novo daqui a pouco?", 4.0)
+			show_panel("Cérebro não respondeu", wake_failed_hint())
 	)
+
+## Enquanto tenta conectar, o selo diz em qual servidor (PC ou nuvem): sem isso
+## "acordando..." parado não dizia se era o PC desligado ou a nuvem dormindo.
+func waking_text() -> String:
+	if brain_client.active == "reserva" and brain_client.has_reserve():
+		return "acordando a nuvem..."
+	return "chamando o PC..."
+
+## Não conectou a tempo: o que dá pra fazer, conforme o que está configurado.
+func wake_failed_hint() -> String:
+	if not brain_client.has_reserve():
+		return "O servidor principal (%s) não respondeu e não tem servidor reserva.\n\n" % brain_client.url + \
+			"Se o PC está desligado, configure a reserva aqui no chat:\n/reserva wss://ENDERECO/ws SENHA"
+	return "Nem o principal nem a reserva responderam.\n\nPrincipal: %s\nReserva: %s\n\n" % [
+		brain_client.url, brain_client.reserve_url] + \
+		"Abra o endereço da reserva no navegador (troque wss por https e tire o /ws) pra ver se ela está no ar."
 
 # ---------------------------------------------------------------------------
 # Modo ouvinte
@@ -476,8 +505,10 @@ func _update_listen_button() -> void:
 	if _listen_button == null:
 		return
 	var on := listener != null and listener.enabled
-	_listen_button.text = ("Ouvindo..." if listener.is_speaking() else "Ouvindo") if on else "Ouvir"
-	_paint_pill(_listen_button, ACCENT if on else PILL_COLOR)
+	var hearing := on and listener.is_speaking()
+	_listen_button.tooltip_text = ("Ouvindo..." if hearing else "Ouvindo") if on else "Ouvir"
+	# Ligado: verde do microfone; escutando alguém agora: mais claro.
+	_paint_round(_listen_button, (MIC_COLOR.lightened(0.25) if hearing else MIC_COLOR) if on else PILL_COLOR, not on)
 
 ## Status do Pimpolho + versão do app (pra ele saber em que versão está).
 func _status() -> Dictionary:
@@ -503,11 +534,11 @@ func update_now() -> void:
 		show_speech("Vou fechar pra me atualizar. Abre o app de novo!", 3.0)
 		get_tree().create_timer(2.5).timeout.connect(func(): get_tree().quit())
 		return
-	_update_button.text = "Buscando..."
+	set_update_state("Buscando...")
 	updater.check_now()
 	get_tree().create_timer(15.0).timeout.connect(func():
 		if updater.pending_version == 0:
-			_update_button.text = "Atualizar"
+			set_update_state("Atualizar")
 			show_speech("Já estou na versão mais nova (v%d)." % updater.running_version, 3.0)
 	)
 
@@ -795,8 +826,9 @@ func _build_ui() -> void:
 	chip_style.content_margin_bottom = 0
 	chip_style.border_color = Color(1, 1, 1, 0.1)
 	chip_style.set_border_width_all(1)
-	chip.custom_minimum_size = Vector2(0, 50)
-	chip.position = Vector2(16, 14)
+	chip.custom_minimum_size = Vector2(0, 44)
+	chip.position = Vector2(16, TOP_MARGIN + 6)
+	_chip = chip
 	var chip_row := HBoxContainer.new()
 	chip_row.add_theme_constant_override("separation", 8)
 	chip_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -806,24 +838,29 @@ func _build_ui() -> void:
 	_status_dot.add_theme_font_size_override("font_size", 16)
 	chip_row.add_child(_status_dot)
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 19)
+	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.88, 0.9, 1.0))
 	chip_row.add_child(_status_label)
 	_root.add_child(chip)
 
-	# Canto de cima à direita: "Ouvir" e "Atualizar" lado a lado, mesmo formato (pílula
-	# com ícone desenhado em código: símbolo de fonte nem sempre existe no celular).
+	# Canto de cima à direita: Ouvir e Atualizar como botões redondos só com ícone,
+	# no mesmo estilo dos de baixo (enviar/microfone). Texto em pílula ficava pesado.
 	var top_buttons := HBoxContainer.new()
-	top_buttons.add_theme_constant_override("separation", 10)
+	top_buttons.add_theme_constant_override("separation", 12)
 	top_buttons.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	top_buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	top_buttons.offset_right = -16
-	top_buttons.offset_top = 14
+	top_buttons.offset_top = TOP_MARGIN
+	_top_buttons = top_buttons
 	_root.add_child(top_buttons)
-	_listen_button = _icon_pill("Ouvir", "ear")
+	_listen_button = _top_button("ear")
+	_listen_button.tooltip_text = "Ouvir"
+	_listen_icon = _listen_button.get_child(0)
 	_listen_button.pressed.connect(_on_listen_pressed)
 	top_buttons.add_child(_listen_button)
-	_update_button = _icon_pill("Atualizar", "refresh")
+	_update_button = _top_button("refresh")
+	_update_button.tooltip_text = "Atualizar"
+	_update_icon = _update_button.get_child(0)
 	_update_button.pressed.connect(update_now)
 	top_buttons.add_child(_update_button)
 
@@ -1013,36 +1050,48 @@ func _pill_button(text: String, color: Color) -> Button:
 	button.add_theme_color_override("font_color", Color(1, 1, 1))
 	return button
 
-## Pílula de cima (Ouvir/Atualizar): texto + ícone desenhado à esquerda.
-func _icon_pill(text: String, icon: String) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(0, 50)
-	button.add_theme_font_size_override("font_size", 19)
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	_paint_pill(button, PILL_COLOR)
-	var drawer := Control.new()
-	drawer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	drawer.position = Vector2(12, 13)
-	drawer.size = Vector2(24, 24)
-	drawer.set_meta("icon", icon)
-	drawer.draw.connect(func(): _draw_icon(drawer))
-	button.add_child(drawer)
+## Botão redondo de cima (Ouvir/Atualizar): escuro com bordinha, ícone girável no meio.
+func _top_button(icon: String) -> Button:
+	var button := _round_button(PILL_COLOR, icon)
+	button.custom_minimum_size = Vector2(56, 56)
+	_paint_round(button, PILL_COLOR, true)
+	var drawer: Control = button.get_child(0)
+	# Ícone num quadrado fixo centrado: dá pra girar em volta do meio (Buscando...).
+	drawer.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	drawer.size = Vector2(56, 56)
+	drawer.pivot_offset = Vector2(28, 28)
 	return button
 
-func _paint_pill(button: Button, color: Color) -> void:
-	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = color.lightened(0.1) if state == "hover" else color.darkened(0.15) if state == "pressed" else color
-		style.set_corner_radius_all(25)
-		style.content_margin_left = 44
-		style.content_margin_right = 18
-		style.border_color = Color(1, 1, 1, 0.1)
-		style.set_border_width_all(1)
-		button.add_theme_stylebox_override(state, style)
+## Estado do botão Atualizar: procurando (gira), pronto pra reabrir (verde) ou parado.
+func set_update_state(state: String) -> void:
+	update_state = state
+	if _update_button == null:
+		return
+	_update_button.tooltip_text = state
+	_paint_round(_update_button, READY_COLOR if state == "Reabrir" else PILL_COLOR, state != "Reabrir")
+	_update_icon.rotation = 0.0
+	_update_icon.queue_redraw()
+
+## Setinha girando enquanto procura versão nova.
+func _spin_update_icon(delta: float) -> void:
+	if update_state == "Buscando..." and _update_icon != null:
+		_update_icon.rotation += delta * 6.0
+		_update_icon.queue_redraw()
+
+## Fileira de cima abaixo da câmera/notch (no celular, a tela vai até a borda).
+func _follow_safe_area() -> void:
+	if _chip == null or not OS.has_feature("mobile"):
+		return
+	var window := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if window.y <= 0 or safe.size.y <= 0:
+		return
+	var inset := float(safe.position.y) * get_viewport().get_visible_rect().size.y / float(window.y)
+	if absf(inset - _top_inset) < 0.5:
+		return
+	_top_inset = inset
+	_chip.position.y = TOP_MARGIN + 6 + inset
+	_top_buttons.offset_top = TOP_MARGIN + inset
 
 ## Botão redondo com ícone desenhado em código (emoji nem sempre existe na
 ## fonte do celular, e assim o ícone fica nítido em qualquer tela).
@@ -1059,11 +1108,18 @@ func _round_button(color: Color, icon: String) -> Button:
 	button.add_child(drawer)
 	return button
 
-func _paint_round(button: Button, color: Color) -> void:
-	for state in ["normal", "hover", "pressed", "disabled"]:
+func _paint_round(button: Button, color: Color, border := false) -> void:
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var style := StyleBoxFlat.new()
 		style.bg_color = color.lightened(0.12) if state == "hover" else color.darkened(0.15) if state == "pressed" else color
 		style.set_corner_radius_all(30)
+		if border:
+			# Escuro em cima do quarto escuro: a bordinha clara separa o botão do fundo.
+			style.border_color = Color(1, 1, 1, 0.14)
+			style.set_border_width_all(2)
+		style.shadow_color = Color(0, 0, 0, 0.3)
+		style.shadow_size = 6
+		style.shadow_offset = Vector2(0, 2)
 		button.add_theme_stylebox_override(state, style)
 
 func _draw_icon(c: Control) -> void:

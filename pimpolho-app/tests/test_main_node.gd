@@ -638,7 +638,32 @@ func _test_voice() -> void:
 	_check("autoload Atualizador existe e não baixa nada fora do celular",
 		upd != null and not upd.enabled())
 	chat.update_now()
-	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat._update_button.text == "Atualizar")
+	_check("botão Atualizar fora do celular: mostra a versão e não quebra", chat.update_state == "Atualizar")
+	# Botões de cima: redondos, só ícone (mesmo estilo dos de baixo), e o estado muda a cor.
+	_check("botões de cima são redondos e sem texto",
+		chat._update_button.text == "" and chat._listen_button.text == ""
+		and chat._update_button.custom_minimum_size == Vector2(56, 56))
+	chat.set_update_state("Reabrir")
+	var ready_style := chat._update_button.get_theme_stylebox("normal") as StyleBoxFlat
+	_check("versão nova baixada: Atualizar fica verde", ready_style.bg_color == chat.READY_COLOR)
+	chat.set_update_state("Buscando...")
+	chat._spin_update_icon(0.1)
+	_check("procurando versão: a setinha gira", chat._update_icon.rotation > 0.0)
+	chat.set_update_state("Atualizar")
+	_check("parado: a setinha volta pro lugar", chat._update_icon.rotation == 0.0)
+	# Acordando: o selo diz se está chamando o PC ou acordando a nuvem, e a dica se não der.
+	var bc = chat.brain_client
+	var saved := [bc.active, bc.reserve_url]
+	bc.reserve_url = ""
+	bc.active = "principal"
+	_check("sem reserva: selo diz que está chamando o PC", chat.waking_text() == "chamando o PC...")
+	_check("sem reserva: a dica ensina o /reserva", chat.wake_failed_hint().contains("/reserva"))
+	bc.reserve_url = "wss://reserva.exemplo/ws"
+	bc.active = "reserva"
+	_check("na reserva: selo diz que está acordando a nuvem", chat.waking_text() == "acordando a nuvem...")
+	_check("com reserva: a dica mostra os dois endereços", chat.wake_failed_hint().contains("wss://reserva.exemplo/ws"))
+	bc.active = saved[0]
+	bc.reserve_url = saved[1]
 	_check("status leva a versão do app", chat._status().has("app"))
 
 	# Fala com áudio do Core (Piper): WAV vira AudioStreamWAV e a voz do celular não repete.
