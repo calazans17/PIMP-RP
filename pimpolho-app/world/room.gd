@@ -69,6 +69,12 @@ func _ready() -> void:
 	var lights := PimpolhoNerdLights.new()
 	lights.name = "NerdLights"
 	$Background.add_child(lights)
+	# Natal (dezembro até o Dia de Reis): decoração no quarto e gorro no lugar da cartola.
+	if PimpolhoNatal.epoca(Time.get_date_dict_from_system()):
+		var natal := PimpolhoNatal.new()
+		natal.name = "Natal"
+		$Background.add_child(natal)
+		PimpolhoNatal.vestir_gorro(pimpolho.hat)
 	# Gatinho fantasma do Pimpolho: filho direto da Room pra entrar no y-sort junto
 	# com ele e os móveis. Quando o Pimpolho comenta dele, vira fala no balão.
 	pet = PimpolhoPet.new()

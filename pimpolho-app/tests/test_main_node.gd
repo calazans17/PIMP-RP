@@ -945,6 +945,22 @@ func _test_screen_layout() -> void:
 	_check("embaixo do quarto tem tábuas desenhadas (não a faixa lisa antiga)",
 		room.get_node_or_null("Background/FloorExtension") == null)
 	_check("luzinhas nerd (cursor, PC, servidor)", room.get_node_or_null("Background/NerdLights") != null)
+	_check("natal: dezembro e até o Dia de Reis é época; fora disso não",
+		PimpolhoNatal.epoca({"month": 12, "day": 1}) and PimpolhoNatal.epoca({"month": 12, "day": 25})
+		and PimpolhoNatal.epoca({"month": 1, "day": 6}) and not PimpolhoNatal.epoca({"month": 1, "day": 7})
+		and not PimpolhoNatal.epoca({"month": 11, "day": 30}))
+	var natal_agora := PimpolhoNatal.epoca(Time.get_date_dict_from_system())
+	_check("natal: decoração e gorro só na época",
+		(room.get_node_or_null("Background/Natal") != null) == natal_agora
+		and pimpolho.hat.has_node("Gorro") == natal_agora)
+	var chapeu_teste := Node2D.new()
+	var copa_teste := Polygon2D.new()
+	chapeu_teste.add_child(copa_teste)
+	PimpolhoNatal.vestir_gorro(chapeu_teste)
+	PimpolhoNatal.vestir_gorro(chapeu_teste)
+	_check("natal: o gorro esconde a cartola e não duplica",
+		not copa_teste.visible and chapeu_teste.get_child_count() == 2 and (chapeu_teste.get_node("Gorro") as Node2D).visible)
+	chapeu_teste.free()
 	_check("celular (20:9 e 16:9) fica em pé", PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 2400)) == "vertical"
 		and PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 1920)) == "vertical")
 	_check("tablet (16:10 e 4:3) gira sozinho", PimpolhoScreenLayout.mode_for_screen(Vector2(1600, 2560)) == "auto"
