@@ -81,15 +81,27 @@ func add(kind: String, when: float, text: String) -> Dictionary:
 	changed.emit()
 	return alarm
 
-## "todos" (ou vazio) apaga tudo; senão os que têm esse texto ou esse tipo. Devolve quantos.
+## "todos" (ou vazio) apaga tudo; senão os que têm esse texto. Só se nenhum texto bater
+## é que vale o tipo ("cancela o timer"): antes, "lembrete do boleto" apagava TODOS os
+## lembretes só por começar com "lembrete". Devolve quantos.
 func cancel(what: String) -> int:
 	var key := what.strip_edges().to_lower()
 	var before := alarms.size()
 	if key == "" or key == "todos" or key == "tudo":
 		alarms.clear()
 	else:
-		alarms = alarms.filter(func(a): return not (key in str(a["texto"]).to_lower()
-			or str(a["texto"]).to_lower() in key or key.begins_with(str(a["tipo"]))))
+		# Palavras que dizem QUAL (boleto, miojo); o nome do tipo não conta.
+		var words: Array[String] = []
+		for w in key.split(" ", false):
+			if w.length() >= 4 and w.trim_suffix("s") not in ["timer", "alarme", "lembrete"]:
+				words.append(w)
+		var by_text := func(a) -> bool:
+			var t := str(a["texto"]).to_lower()
+			return key in t or t in key or words.any(func(w): return w in t)
+		var kept := alarms.filter(func(a): return not by_text.call(a))
+		if kept.size() == alarms.size():
+			kept = alarms.filter(func(a): return str(a["tipo"]) not in key)
+		alarms = kept
 	if alarms.size() != before:
 		_save()
 		changed.emit()

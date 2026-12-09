@@ -18,6 +18,8 @@ signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
 ## Aviso que o Core mandou por conta própria (vira item do painel de alertas).
 signal alert(item: Dictionary)
+## Pedidos pendentes (em andamento, com pull request aberto ou que falharam): a lista inteira.
+signal projects(items: Array)
 ## Comando pro app: ouvir_ligar, ouvir_desligar, atualizar.
 signal app_command(command: String)
 ## Timer/alarme/lembrete (ou cancelar) pedido ao cérebro: quem guarda e toca é o PimpolhoAlarmClock.
@@ -128,6 +130,9 @@ func apply(name: String, args: Dictionary) -> bool:
 			return true
 		"alerta":
 			alert.emit(args)
+			return true
+		"projetos":
+			projects.emit(args.get("itens", []))
 			return true
 	push_warning("Ação desconhecida do Core: %s" % name)
 	return false

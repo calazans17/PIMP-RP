@@ -1,6 +1,14 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
-- 10/12/2026 — Minha voz ficou mais solta: agora uso a Thalita HD, que entende o que eu tô dizendo e põe emoção, entonação e risada sozinha. Se ela não estiver disponível, volto pra Thalita de antes.
+- 09/12/2026 — Minha voz ficou mais solta: agora uso a Thalita HD, que entende o que eu tô dizendo e põe emoção, entonação e risada sozinha. Se ela não estiver disponível, volto pra Thalita de antes.
+
+- 09/12/2026 — Natal caprichado: meu gorro agora tá vermelhinho de verdade (com a barra e o pompom brancos), o gatinho ganhou um gorrinho igual e o quarto tem guirlanda, bolinhas na prateleira, meias penduradas, presentes no pé da árvore e flocos de papel na parede. E arrumei duas coisas dos avisos: cancelar "o lembrete do boleto" apaga só esse (antes apagava todos os lembretes), e pull request que você aplicou ou fechou direto no GitHub sai do sininho sozinho.
+
+- 09/12/2026 — Chegou o Natal no meu quarto! Tô de gorro de Papai Noel, tem um pinheirinho com luzes e bolinhas do lado da janela, um festão piscando na cortina e neve caindo lá fora. Fica tudo assim até o Dia de Reis (6/jan) e depois eu guardo sozinho.
+
+- 09/12/2026 — Ganhei um gatinho fantasma de estimação! Ele passeia pelo quarto, às vezes me segue e dorme na cama comigo. Se você tocar nele, ele mia e dá um pulinho. Ele sente fome com o tempo: eu dou comida e te aviso como ele tá (um carinho seu também ajuda).
+
+- 09/12/2026 — Consertei o sininho: agora ele lista o que tá pendente (pedidos em andamento, pull requests abertos e o que falhou), cada um com título, estado e link, e o selo mostra quantos são.
 - 09/12/2026 — Ganhei um sininho no canto de cima: toca nele e eu mostro tudo que te avisei (pull requests, pendências, resultados das rotinas). O selo vermelho conta o que você ainda não viu.
 - 09/12/2026 — Voz nova: com a chave da Azure (AZURE_SPEECH_KEY) no servidor, eu falo com a voz da Thalita, natural e fofinha, um tiquinho mais aguda. Se a Azure falhar, volto pra minha voz de antes.
 - 09/12/2026 — Agora, quando a tela do celular acende, eu reconecto sozinho com o servidor. Chega de ficar "sem Core" depois de deixar o celular dormir.

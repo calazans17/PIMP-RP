@@ -70,6 +70,29 @@ public class MergerTests : IDisposable
         Assert.Equal(ProjectStatus.Applied, (await queue.ListAsync(CancellationToken.None)).Single(r => r.Id == id).Status);
     }
 
+    [Fact]
+    public void Painel_de_alertas_recebe_so_as_pendencias_com_titulo_estado_e_link()
+    {
+        ProjectRequest Make(string title, string status, string? pr = null) =>
+            new() { Id = title, Title = title, Description = "d", Status = status, PrUrl = pr };
+
+        var args = NoticeBoard.PendingProjects([
+            Make("Aberto", ProjectStatus.PullRequest, "https://github.com/x/y/pull/8"),
+            Make("Rodando", ProjectStatus.Running),
+            Make("Quebrou", ProjectStatus.Failed),
+            Make("Aplicado", ProjectStatus.Applied, "https://github.com/x/y/pull/9"),
+            Make("Na fila", ProjectStatus.Pending),
+        ]);
+
+        var itens = args["itens"]!.AsArray();
+        Assert.Equal(3, itens.Count);
+        Assert.Equal("Aberto", (string?)itens[0]!["titulo"]);
+        Assert.Equal("pr_aberto", (string?)itens[0]!["estado"]);
+        Assert.Equal("https://github.com/x/y/pull/8", (string?)itens[0]!["url"]);
+        Assert.Equal("em_andamento", (string?)itens[1]!["estado"]);
+        Assert.Equal("falhou", (string?)itens[2]!["estado"]);
+    }
+
     [Theory]
     [InlineData("""[{"name":"core","status":"IN_PROGRESS","conclusion":""}]""", "rodando")]
     [InlineData("[]", "rodando")]
@@ -115,6 +138,36 @@ public class MergerTests : IDisposable
         var outcome = await merger.ApplyAsync("Botão novo", CancellationToken.None);
         Assert.True(outcome.AppChanged);
         Assert.Contains("versão nova", outcome.Message);
+    }
+
+    [Theory]
+    [InlineData("MERGED", ProjectStatus.Applied)]
+    [InlineData("CLOSED", ProjectStatus.Closed)]
+    [InlineData("OPEN", ProjectStatus.PullRequest)]
+    public async Task Pull_request_aplicado_ou_fechado_no_github_sai_do_painel(string state, string expected)
+    {
+        var (merger, gh, queue) = Create(View(Green, state: state));
+        var id = await AddReady(queue, "Toggle de alertas");
+
+        await merger.RefreshClosedAsync(CancellationToken.None);
+
+        var all = await queue.ListAsync(CancellationToken.None);
+        Assert.Equal(expected, all.Single(r => r.Id == id).Status);
+        Assert.Equal(state == "OPEN" ? 1 : 0, NoticeBoard.PendingProjects(all)["itens"]!.AsArray().Count);
+        Assert.Empty(gh.Merges);
+    }
+
+    [Fact]
+    public async Task Pedir_pra_aplicar_um_ja_fechado_acerta_o_estado()
+    {
+        var (merger, gh, queue) = Create(View(Green, state: "CLOSED"));
+        var id = await AddReady(queue, "Toggle de alertas");
+
+        var outcome = await merger.ApplyAsync("toggle", CancellationToken.None);
+
+        Assert.False(outcome.Merged);
+        Assert.Empty(gh.Merges);
+        Assert.Equal(ProjectStatus.Closed, (await queue.ListAsync(CancellationToken.None)).Single(r => r.Id == id).Status);
     }
 
     [Fact]

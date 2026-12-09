@@ -75,9 +75,6 @@ func _ready() -> void:
 	_check("Pimpolho usa chapéu desenhado na cabeça",
 		pimpolho.hat != null and pimpolho.hat.get_child_count() >= 2
 		and pimpolho.hat.position.y < 0)
-	var copa := pimpolho.hat.get_node("Copa") as Polygon2D
-	_check("chapéu do Pimpolho é roxo (azul e vermelho acima do verde)",
-		copa.color.b > copa.color.g and copa.color.r > copa.color.g)
 
 	print("\n=== 5. Ciclo de sono (energia -> cama -> Sleeping -> acorda -> libera) ===")
 	await _test_sleep_cycle()
@@ -117,6 +114,9 @@ func _ready() -> void:
 
 	print("\n=== 16. Painel de alertas ===")
 	_test_alerts()
+
+	print("\n=== 17. Gatinho de estimação ===")
+	await _test_pet()
 
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
@@ -882,6 +882,11 @@ func _test_alarms() -> void:
 	clock.check(now + 9 * 3600.0 + 7 * 3600.0)
 	_check("atrasado demais (app fechado) some sem tocar", rang.size() == 1 and clock.alarms.size() == 1)
 	_check("cancelar todos", clock.handle({"tipo": "cancelar", "texto": "todos"}, now, local) is Dictionary and clock.alarms.is_empty())
+	clock.add("lembrete", now + 60.0, "pagar o boleto")
+	clock.add("lembrete", now + 120.0, "ligar pra vó")
+	_check("cancelar 'lembrete do boleto' apaga só o do boleto",
+		clock.cancel("lembrete do boleto") == 1 and clock.alarms.size() == 1 and clock.alarms[0]["texto"] == "ligar pra vó")
+	_check("cancelar pelo tipo ainda vale quando nenhum texto bate", clock.cancel("lembrete") == 1 and clock.alarms.is_empty())
 	clock.free()
 	reloaded.free()
 
@@ -945,6 +950,35 @@ func _test_screen_layout() -> void:
 	_check("embaixo do quarto tem tábuas desenhadas (não a faixa lisa antiga)",
 		room.get_node_or_null("Background/FloorExtension") == null)
 	_check("luzinhas nerd (cursor, PC, servidor)", room.get_node_or_null("Background/NerdLights") != null)
+	_check("natal: dezembro e até o Dia de Reis é época; fora disso não",
+		PimpolhoNatal.epoca({"month": 12, "day": 1}) and PimpolhoNatal.epoca({"month": 12, "day": 25})
+		and PimpolhoNatal.epoca({"month": 1, "day": 6}) and not PimpolhoNatal.epoca({"month": 1, "day": 7})
+		and not PimpolhoNatal.epoca({"month": 11, "day": 30}))
+	var natal_agora := PimpolhoNatal.epoca(Time.get_date_dict_from_system())
+	_check("natal: decoração e gorro só na época",
+		(room.get_node_or_null("Background/Natal") != null) == natal_agora
+		and pimpolho.hat.has_node("Gorro") == natal_agora)
+	var chapeu_teste := Node2D.new()
+	var copa_teste := Polygon2D.new()
+	chapeu_teste.add_child(copa_teste)
+	PimpolhoNatal.vestir_gorro(chapeu_teste)
+	PimpolhoNatal.vestir_gorro(chapeu_teste)
+	_check("natal: o gorro esconde a cartola e não duplica",
+		not copa_teste.visible and chapeu_teste.get_child_count() == 2 and (chapeu_teste.get_node("Gorro") as Node2D).visible)
+	# Polígono que se cruza não triangula e o Godot não desenha nada: era por isso que o
+	# gorro aparecia sem o vermelho.
+	var vermelho := chapeu_teste.get_node("Gorro/Vermelho") as Polygon2D
+	_check("natal: o gorro é vermelho e o cone dá pra desenhar",
+		vermelho.color.r > 0.7 and vermelho.color.g < 0.3 and vermelho.color.b < 0.3
+		and not Geometry2D.triangulate_polygon(vermelho.polygon).is_empty())
+	var barra := chapeu_teste.get_node("Gorro/Barra") as Polygon2D
+	var pompom := chapeu_teste.get_node("Gorro/Pompom") as Polygon2D
+	_check("natal: barra e pontinha brancas, desenháveis",
+		barra.color.v > 0.9 and barra.color.s < 0.1 and pompom.color == barra.color
+		and not Geometry2D.triangulate_polygon(barra.polygon).is_empty()
+		and not Geometry2D.triangulate_polygon(pompom.polygon).is_empty())
+	chapeu_teste.free()
+	_check("natal: o gatinho usa gorro só na época", room.pet.gorro == natal_agora)
 	_check("celular (20:9 e 16:9) fica em pé", PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 2400)) == "vertical"
 		and PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 1920)) == "vertical")
 	_check("tablet (16:10 e 4:3) gira sozinho", PimpolhoScreenLayout.mode_for_screen(Vector2(1600, 2560)) == "auto"
@@ -1040,7 +1074,8 @@ func _test_alerts() -> void:
 	_check("alertas: ação alerta guarda o item (mais novo primeiro)",
 		chat.alerts.size() == 2 and chat.alerts[1]["tipo"] == "pr")
 	_check("alertas: tipo desconhecido vira aviso", chat.alerts[0]["tipo"] == "aviso")
-	_check("alertas: selo mostra 2 pendentes", chat._alerts_badge.visible and chat._alerts_badge.text == "2")
+	_check("alertas: selo conta só o aviso (o pull request vem como pendência)",
+		chat._alerts_badge.visible and chat._alerts_badge.text == "1")
 
 	chat.toggle_alerts()
 	_check("alertas: botão abre o painel com os itens", chat._panel.visible and chat._panel_title.text == "Alertas"
@@ -1050,6 +1085,62 @@ func _test_alerts() -> void:
 	chat.toggle_alerts()
 	_check("alertas: tocar de novo fecha o painel", not chat._panel.visible)
 
+	# Pendências que o Core manda (<projetos>): em andamento, PR aberto e falhou; aplicado nem chega.
+	_core({"type": "action", "name": "projetos", "args": {"itens": [
+		{"titulo": "Toggle de alertas", "estado": "pr_aberto", "url": "https://github.com/x/y/pull/8"},
+		{"titulo": "Voltar chapéu original", "estado": "em_andamento", "url": ""},
+		{"titulo": "Coisa que quebrou", "estado": "falhou", "url": ""},
+		{"titulo": "Já feito", "estado": "aplicado", "url": ""}]}})
+	_check("alertas: ação projetos guarda só as 3 pendências", chat.projects.size() == 3)
+	_check("alertas: selo mostra a contagem de pendências",
+		chat._alerts_badge.visible and chat._alerts_badge.text == "3")
+	chat.toggle_alerts()
+	_check("alertas: painel lista título, estado e link",
+		"Toggle de alertas" in chat._panel_text.text and "Pull request aberto" in chat._panel_text.text
+		and "github.com/x/y/pull/8" in chat._panel_text.text and "Em andamento" in chat._panel_text.text
+		and "Falhou" in chat._panel_text.text and not "Já feito" in chat._panel_text.text)
+	_check("alertas: abrir o painel não zera a contagem das pendências", chat._alerts_badge.text == "3")
+	_core({"type": "action", "name": "projetos", "args": {"itens": []}})
+	_check("alertas: lista vazia limpa as pendências e o selo", chat.projects.is_empty() and not chat._alerts_badge.visible)
+	chat.toggle_alerts()
+
 	chat.alerts.clear()
 	chat._save_alerts()
 	chat._update_alerts_badge()
+
+# ---------------------------------------------------------------------------
+# 17. Gatinho de estimação
+# ---------------------------------------------------------------------------
+func _test_pet() -> void:
+	var pet: PimpolhoPet = room.pet
+	_check("gatinho: existe no quarto e a Room o conhece", pet != null and pet.get_parent() == room and room.chat.pet == pet)
+
+	pet.food = 100.0
+	await get_tree().create_timer(0.2).timeout
+	_check("gatinho: a fome cresce com o tempo (comida cai)", pet.food < 100.0)
+
+	pet.food = 10.0
+	pet.touch()
+	_check("gatinho: tocar nele dá um pouco de carinho", pet.food > 10.0)
+	pet.feed()
+	_check("gatinho: dar comida enche a barriguinha", pet.food >= 60.0)
+
+	var falas: Array[String] = []
+	pet.comentou.connect(func(t: String): falas.append(t))
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	pet.food = 10.0
+	pet.comment()
+	_check("gatinho: com fome, o Pimpolho comenta e dá comida", falas.size() == 1 and "fome" in falas[0] and pet.food > 10.0)
+	pet.food = 50.0
+	pet.comment()
+	_check("gatinho: meio faminto, o Pimpolho comenta sem dar comida", falas.size() == 2 and pet.food == 50.0)
+	state_machine.change_state(PimpolhoState.State.THINKING)
+	pet.comment()
+	_check("gatinho: o Pimpolho não comenta no meio da conversa", falas.size() == 2)
+
+	state_machine.change_state(PimpolhoState.State.SLEEPING)
+	pet._sync_sleep()
+	_check("gatinho: dorme quando o Pimpolho dorme", pet.sleeping)
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	pet._sync_sleep()
+	_check("gatinho: acorda quando o Pimpolho acorda", not pet.sleeping)
