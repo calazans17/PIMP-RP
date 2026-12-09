@@ -29,11 +29,11 @@ rotation = -0.1
 
 [node name="Aba" type="Polygon2D" parent="Sprite2D/Chapeu"]
 polygon = PackedVector2Array(-20, -2, 20, -2, 20, 3, -20, 3)
-color = Color(0.1, 0.1, 0.15, 1)
+color = Color(0.35, 0.12, 0.55, 1)
 
 [node name="Copa" type="Polygon2D" parent="Sprite2D/Chapeu"]
 polygon = PackedVector2Array(-12, -2, 12, -2, 11, -26, -11, -26)
-color = Color(0.15, 0.15, 0.22, 1)
+color = Color(0.5, 0.2, 0.75, 1)
 
 [node name="Fita" type="Polygon2D" parent="Sprite2D/Chapeu"]
 polygon = PackedVector2Array(-12, -2, 12, -2, 12, -8, -12, -8)
