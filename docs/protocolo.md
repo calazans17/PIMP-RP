@@ -46,6 +46,7 @@ seção 3).
 | `ir_ate` | `lugar`: cama, brinquedo, centro, esquerda, direita | VERDE | Anda até lá |
 | `fazer_acao` | `acao`: dormir, acordar, brincar, bocejar, olhar_em_volta, gesto | VERDE | Usa o Life System |
 | `mostrar_painel` | `titulo`, `texto` (≤ 2000) | VERDE | Painel de texto |
+| `alerta` | `tipo` (`aviso`, `pr`, `pendencia`, `rotina`), `titulo`, `texto` (≤ 2000), `quando` (ISO 8601) | — | Não é ferramenta: o Core manda junto com cada aviso por conta própria (depois do `falar`/`mostrar_painel`). O app guarda em `user://alertas.json` e lista no painel do botão de sino, com selo de não vistos. |
 | `pedir_projeto` | `titulo`, `descricao`, `repositorio?` | AMARELO | Não chega como ação: o Core pede confirmação e grava em `data/projetos/` pro agente de código |
 | `ver_projetos` | — | VERDE | Não chega como ação: o Claude lê a fila e responde com `falar` |
 

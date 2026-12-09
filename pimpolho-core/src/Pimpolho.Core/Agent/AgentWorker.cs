@@ -63,7 +63,7 @@ public sealed class AgentWorker(
         {
             case ProjectStatus.PullRequest:
                 await notices.PostAsync($"Terminei o projeto {done.Title}! Abri um pull request pra você revisar.",
-                    $"Pull request: {done.Title}", $"{done.PrUrl}\n\n{done.Summary}", ct);
+                    $"Pull request: {done.Title}", $"{done.PrUrl}\n\n{done.Summary}", ct, "pr");
                 break;
             case ProjectStatus.Published:
                 await notices.PostAsync($"Terminei o projeto {done.Title}! Criei um repositório novo no seu GitHub.",
@@ -75,7 +75,7 @@ public sealed class AgentWorker(
                 break;
             default:
                 await notices.PostAsync($"Não consegui terminar o projeto {done.Title}.",
-                    $"Projeto com problema: {done.Title}", done.Error ?? "Erro desconhecido.", ct);
+                    $"Projeto com problema: {done.Title}", done.Error ?? "Erro desconhecido.", ct, "pendencia");
                 break;
         }
         return true;

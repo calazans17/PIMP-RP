@@ -84,6 +84,15 @@ var _update_icon: Control
 var update_state := "Atualizar"
 var _chip: PanelContainer
 var _top_buttons: HBoxContainer
+## Painel de alertas: tudo que o Core mandou por conta própria (mais novo primeiro).
+## Cada item: tipo (aviso | pr | pendencia | rotina), titulo, texto, quando, lido.
+var alerts: Array = []
+var _alerts_button: Button
+var _alerts_badge: Label
+var _alerts_open := false
+const ALERTS_FILE := "user://alertas.json"
+const ALERTS_MAX := 50
+const ALERT_KINDS := {"aviso": "Aviso", "pr": "Pull request", "pendencia": "Pendência", "rotina": "Rotina"}
 ## Espaço de cima que o celular usa (câmera/notch): a fileira de cima desce esse tanto.
 var _top_inset := 0.0
 const TOP_MARGIN := 14.0
@@ -146,6 +155,8 @@ func setup() -> void:
 	_update_listen_button()
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
+	brain_actions.alert.connect(add_alert)
+	_load_alerts()
 	if voice != null:
 		brain_actions.voice = voice
 		brain_actions.voice_expected.connect(voice.expect_server_audio)
@@ -757,6 +768,7 @@ func _hide_bubble_after(my_id: int, seconds: float) -> void:
 	)
 
 func show_panel(title: String, text: String) -> void:
+	_alerts_open = false  # só _show_alerts marca o painel como lista de alertas
 	_panel_title.text = title
 	_panel_text.text = linkify(text)
 	_panel_scroll.scroll_vertical = 0
@@ -766,6 +778,7 @@ func show_panel(title: String, text: String) -> void:
 
 func _close_panel() -> void:
 	_panel.visible = false
+	_alerts_open = false
 	_dim.visible = _confirm.visible
 
 ## Texto do painel em BBCode: escapa os colchetes e vira link tocável o que for endereço web.
@@ -863,6 +876,19 @@ func _build_ui() -> void:
 	_update_icon = _update_button.get_child(0)
 	_update_button.pressed.connect(update_now)
 	top_buttons.add_child(_update_button)
+	_alerts_button = _top_button("bell")
+	_alerts_button.tooltip_text = "Alertas"
+	_alerts_button.pressed.connect(toggle_alerts)
+	top_buttons.add_child(_alerts_button)
+	# Selo com a quantidade de alertas ainda não vistos, no canto do botão.
+	_alerts_badge = Label.new()
+	_alerts_badge.add_theme_font_size_override("font_size", 14)
+	_alerts_badge.add_theme_color_override("font_color", Color(1, 1, 1))
+	_alerts_badge.add_theme_stylebox_override("normal", _badge_style())
+	_alerts_badge.position = Vector2(34, -4)
+	_alerts_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_alerts_badge.visible = false
+	_alerts_button.add_child(_alerts_badge)
 
 	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
 	_bar = PanelContainer.new()
@@ -1062,6 +1088,80 @@ func _top_button(icon: String) -> Button:
 	drawer.pivot_offset = Vector2(28, 28)
 	return button
 
+func _badge_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = REC_COLOR
+	style.set_corner_radius_all(12)
+	style.content_margin_left = 7
+	style.content_margin_right = 7
+	return style
+
+## Guarda um aviso do Core no histórico (e no selo do botão).
+func add_alert(item: Dictionary) -> void:
+	var kind := str(item.get("tipo", "aviso"))
+	alerts.push_front({
+		"tipo": kind if ALERT_KINDS.has(kind) else "aviso",
+		"titulo": str(item.get("titulo", "")),
+		"texto": str(item.get("texto", "")),
+		"quando": str(item.get("quando", "")),
+		"lido": false,
+	})
+	if alerts.size() > ALERTS_MAX:
+		alerts.resize(ALERTS_MAX)
+	# Com a lista aberta, o item novo já aparece (e conta como visto).
+	if _alerts_open and _panel.visible:
+		_show_alerts()
+	_save_alerts()
+	_update_alerts_badge()
+
+## Quantos alertas ainda não foram vistos.
+func unread_alerts() -> int:
+	var count := 0
+	for item in alerts:
+		if not item["lido"]:
+			count += 1
+	return count
+
+## Botão de alertas: abre a lista (e marca tudo como visto); tocando de novo, fecha.
+func toggle_alerts() -> void:
+	if _alerts_open and _panel.visible:
+		_close_panel()
+		return
+	_show_alerts()
+
+func _show_alerts() -> void:
+	var text := ""
+	for item in alerts:
+		item["lido"] = true
+		text += "[%s] %s\n%s\n\n" % [ALERT_KINDS[item["tipo"]], item["titulo"], item["texto"]]
+	show_panel("Alertas", text.strip_edges() if text != "" else "Nenhum alerta por enquanto.")
+	_alerts_open = true
+	_save_alerts()
+	_update_alerts_badge()
+
+func _update_alerts_badge() -> void:
+	if _alerts_badge == null:
+		return
+	var unread := unread_alerts()
+	_alerts_badge.visible = unread > 0
+	_alerts_badge.text = str(unread) if unread < 100 else "99+"
+
+func _save_alerts() -> void:
+	var file := FileAccess.open(ALERTS_FILE, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(alerts))
+
+func _load_alerts() -> void:
+	if FileAccess.file_exists(ALERTS_FILE):
+		var data = JSON.parse_string(FileAccess.get_file_as_string(ALERTS_FILE))
+		if data is Array:
+			for item in data:
+				if item is Dictionary and ALERT_KINDS.has(str(item.get("tipo", ""))):
+					alerts.append({"tipo": item["tipo"], "titulo": str(item.get("titulo", "")),
+						"texto": str(item.get("texto", "")), "quando": str(item.get("quando", "")),
+						"lido": bool(item.get("lido", false))})
+	_update_alerts_badge()
+
 ## Estado do botão Atualizar: procurando (gira), pronto pra reabrir (verde) ou parado.
 func set_update_state(state: String) -> void:
 	update_state = state
@@ -1143,6 +1243,13 @@ func _draw_icon(c: Control) -> void:
 			c.draw_circle(m + Vector2(-7, 0), 3.5, white)
 			c.draw_arc(m + Vector2(-7, 0), 8.0, -0.9, 0.9, 10, white, 2.5, true)
 			c.draw_arc(m + Vector2(-7, 0), 14.0, -0.8, 0.8, 12, white, 2.5, true)
+		"bell":
+			# Sininho: arco de cima, laterais, borda de baixo e badalo.
+			c.draw_arc(m + Vector2(0, -2), 10.0, PI, TAU, 16, white, 2.6, true)
+			c.draw_line(m + Vector2(-10, -2), m + Vector2(-12, 9), white, 2.6, true)
+			c.draw_line(m + Vector2(10, -2), m + Vector2(12, 9), white, 2.6, true)
+			c.draw_line(m + Vector2(-13, 9), m + Vector2(13, 9), white, 2.6, true)
+			c.draw_circle(m + Vector2(0, 14), 3.0, white)
 		"refresh":
 			# Setinha girando (atualizar).
 			c.draw_arc(m, 9.0, 0.6, TAU - 0.4, 24, white, 2.6, true)
