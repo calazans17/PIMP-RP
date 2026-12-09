@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 10/12/2026 — Minha voz ficou mais solta: agora uso a Thalita HD, que entende o que eu tô dizendo e põe emoção, entonação e risada sozinha. Se ela não estiver disponível, volto pra Thalita de antes.
 - 09/12/2026 — Ganhei um sininho no canto de cima: toca nele e eu mostro tudo que te avisei (pull requests, pendências, resultados das rotinas). O selo vermelho conta o que você ainda não viu.
 - 09/12/2026 — Voz nova: com a chave da Azure (AZURE_SPEECH_KEY) no servidor, eu falo com a voz da Thalita, natural e fofinha, um tiquinho mais aguda. Se a Azure falhar, volto pra minha voz de antes.
 - 09/12/2026 — Agora, quando a tela do celular acende, eu reconecto sozinho com o servidor. Chega de ficar "sem Core" depois de deixar o celular dormir.

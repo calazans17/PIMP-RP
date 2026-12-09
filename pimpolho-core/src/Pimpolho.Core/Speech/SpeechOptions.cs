@@ -67,9 +67,17 @@ public sealed class SpeechOptions
     public string AzureKey { get; set; } = "";
     /// <summary>Região do recurso Speech (a mesma do portal). Vem de AZURE_SPEECH_REGION.</summary>
     public string AzureRegion { get; set; } = "brazilsouth";
-    /// <summary>Voz da Azure. Troque por Speech__AzureVoice (ex: pt-BR-FranciscaNeural, pt-BR-ThalitaNeural).</summary>
-    public string AzureVoice { get; set; } = "pt-BR-ThalitaMultilingualNeural";
-    /// <summary>Tom (ex: +8%, +15%, 0%). Mais agudo = mais "bichinho", sem distorcer: a Azure já gera assim.</summary>
+    /// <summary>
+    /// Voz da Azure. A HD ("DragonHD") entende o contexto e põe emoção, risada e entonação
+    /// sozinha. Troque por Speech__AzureVoice (ex: pt-BR-ThalitaMultilingualNeural, pt-BR-FranciscaNeural).
+    /// </summary>
+    public string AzureVoice { get; set; } = "pt-BR-Thalita:DragonHDLatestNeural";
+    /// <summary>
+    /// Voz de reserva quando a principal é recusada (a HD não existe em toda região/plano).
+    /// Vazia = sem reserva. Troque por Speech__AzureVoiceReserva.
+    /// </summary>
+    public string AzureVoiceReserva { get; set; } = "pt-BR-ThalitaMultilingualNeural";
+    /// <summary>Tom (ex: +8%, +15%, 0%). Mais agudo = mais "bichinho", sem distorcer: a Azure já gera assim. A voz HD ignora (ela decide a entonação).</summary>
     public string AzurePitch { get; set; } = "+8%";
     /// <summary>Velocidade (ex: 0%, +10%, -5%).</summary>
     public string AzureRate { get; set; } = "+0%";

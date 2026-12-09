@@ -5,8 +5,8 @@ namespace Pimpolho.Core.Speech;
 
 /// <summary>
 /// Voz da Microsoft (Azure Speech, plano Free F0: 500 mil letras por mês, sem cobrar).
-/// A Thalita é natural e fofa; o tom um pouco mais agudo sai da própria Azure (prosody),
-/// bem mais limpo que esticar o áudio depois. Só liga com a chave (AZURE_SPEECH_KEY no
+/// A Thalita HD é a mais natural (emoção e entonação pelo contexto); se a região ou o plano
+/// não tiver ela, cai na Thalita comum, com o tom mais agudo feito pela própria Azure (prosody). Só liga com a chave (AZURE_SPEECH_KEY no
 /// servidor; nunca no repositório nem na conversa).
 /// </summary>
 public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, ILogger<AzureTextToSpeech> logger)
@@ -16,14 +16,42 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
 
     public string Url => $"https://{options.AzureRegion.Trim()}.tts.speech.microsoft.com/cognitiveservices/v1";
 
+    /// <summary>
+    /// A principal foi recusada como "não existe aqui" (400/404: a voz HD não está nessa região
+    /// ou plano): daí pra frente vai direto na reserva, sem gastar um pedido perdido por frase.
+    /// </summary>
+    private volatile bool _mainRefused;
+
+    /// <summary>A voz que vale agora: a principal, ou a reserva depois que a principal foi recusada.</summary>
+    public string Voice => _mainRefused && HasReserve ? options.AzureVoiceReserva.Trim() : options.AzureVoice.Trim();
+
+    private bool HasReserve => !string.IsNullOrWhiteSpace(options.AzureVoiceReserva) &&
+        !string.Equals(options.AzureVoiceReserva.Trim(), options.AzureVoice.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public async Task<byte[]?> SynthesizeAsync(string text, CancellationToken ct)
     {
         if (!Ready || string.IsNullOrWhiteSpace(text)) return null;
+        var clean = PiperTextToSpeech.Clean(text);
+        var voice = Voice;
+        var (wav, status) = await RequestAsync(clean, voice, ct);
+        if (wav is not null || !HasReserve || voice != options.AzureVoice.Trim()) return wav;
+        // A principal falhou: tenta a reserva nesta mesma frase (o dono não fica sem a Thalita).
+        if (status is 400 or 404)
+        {
+            _mainRefused = true;
+            logger.LogWarning("Voz {Voice} recusada pela Azure ({Status}); usando a reserva {Reserve}",
+                voice, status, options.AzureVoiceReserva.Trim());
+        }
+        return (await RequestAsync(clean, options.AzureVoiceReserva.Trim(), ct)).Wav;
+    }
+
+    private async Task<(byte[]? Wav, int Status)> RequestAsync(string text, string voice, CancellationToken ct)
+    {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, Url)
             {
-                Content = new StringContent(Ssml(PiperTextToSpeech.Clean(text), options), Encoding.UTF8, "application/ssml+xml"),
+                Content = new StringContent(Ssml(text, options, voice), Encoding.UTF8, "application/ssml+xml"),
             };
             // A chave vai no cabeçalho (e não na URL) pra não aparecer em log de requisição.
             request.Headers.Add("Ocp-Apim-Subscription-Key", options.AzureKey.Trim());
@@ -34,32 +62,39 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
             using var response = await http.SendAsync(request, timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Voz da Azure falhou: {Status}", (int)response.StatusCode);
-                return null;
+                logger.LogWarning("Voz da Azure ({Voice}) falhou: {Status}", voice, (int)response.StatusCode);
+                return (null, (int)response.StatusCode);
             }
             var bytes = await response.Content.ReadAsByteArrayAsync(timeout.Token);
-            return Wav.IsWav(bytes) ? bytes : bytes.Length > 0 ? Wav.FromPcm16(bytes, 24000) : null;
+            return (Wav.IsWav(bytes) ? bytes : bytes.Length > 0 ? Wav.FromPcm16(bytes, 24000) : null, 200);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             if (ct.IsCancellationRequested) throw;
-            logger.LogWarning("Voz da Azure falhou: {Error}", ex.Message);
-            return null;
+            logger.LogWarning("Voz da Azure ({Voice}) falhou: {Error}", voice, ex.Message);
+            return (null, 0);
         }
     }
 
     /// <summary>
     /// O pedido em SSML: voz, tom e velocidade. As vozes "Multilingual" adivinham a língua
     /// pelo texto; o &lt;lang&gt; garante português (senão uma frase curta pode sair em inglês).
+    /// A voz HD vai sem tom nem velocidade: ela tira a entonação do próprio texto (e não
+    /// aceita todo SSML), então mexer nisso só deixaria a fala travada.
     /// </summary>
-    public static string Ssml(string text, SpeechOptions options)
+    public static string Ssml(string text, SpeechOptions options, string? voice = null)
     {
+        voice ??= options.AzureVoice.Trim();
         var body = SecurityElement.Escape(text);
-        if (options.AzureVoice.Contains("Multilingual", StringComparison.OrdinalIgnoreCase))
+        var head = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='pt-BR'>" +
+                   $"<voice name='{SecurityElement.Escape(voice)}'>";
+        if (IsHd(voice)) return head + body + "</voice></speak>";
+        if (voice.Contains("Multilingual", StringComparison.OrdinalIgnoreCase))
             body = $"<lang xml:lang='pt-BR'>{body}</lang>";
-        return "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='pt-BR'>" +
-               $"<voice name='{SecurityElement.Escape(options.AzureVoice)}'>" +
+        return head +
                $"<prosody pitch='{SecurityElement.Escape(options.AzurePitch)}' rate='{SecurityElement.Escape(options.AzureRate)}'>" +
                body + "</prosody></voice></speak>";
     }
+
+    public static bool IsHd(string voice) => voice.Contains(":DragonHD", StringComparison.OrdinalIgnoreCase);
 }

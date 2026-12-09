@@ -102,8 +102,8 @@ public class GoogleVoiceTests
     public async Task Azure_pede_a_thalita_em_portugues_com_tom_e_devolve_wav()
     {
         var handler = new WavHandler(HttpStatusCode.OK, Wav.FromPcm16([1, 0, 2, 0], 24000));
-        var azure = new AzureTextToSpeech(new SpeechOptions { AzureKey = "chave-azure" }, new HttpClient(handler),
-            NullLogger<AzureTextToSpeech>.Instance);
+        var azure = new AzureTextToSpeech(new SpeechOptions { AzureKey = "chave-azure", AzureVoice = "pt-BR-ThalitaMultilingualNeural" },
+            new HttpClient(handler), NullLogger<AzureTextToSpeech>.Instance);
 
         var wav = await azure.SynthesizeAsync("Oi! Tudo <bem> & você?", CancellationToken.None);
 
@@ -117,6 +117,67 @@ public class GoogleVoiceTests
         Assert.Contains("<lang xml:lang='pt-BR'>", handler.LastBody);  // multilíngue: força português
         Assert.Contains("pitch='+8%'", handler.LastBody);
         Assert.Contains("Oi! Tudo &lt;bem&gt; &amp; você?", handler.LastBody);  // texto escapado no SSML
+    }
+
+    /// <summary>Responde com o status da vez (o último se repete) e guarda os corpos pedidos.</summary>
+    private sealed class SequenceHandler(params HttpStatusCode[] statuses) : HttpMessageHandler
+    {
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Bodies.Add(await request.Content!.ReadAsStringAsync(ct));
+            var status = statuses[Math.Min(Bodies.Count - 1, statuses.Length - 1)];
+            var body = status == HttpStatusCode.OK ? Wav.FromPcm16([1, 0], 24000) : [];
+            return new HttpResponseMessage(status) { Content = new ByteArrayContent(body) };
+        }
+    }
+
+    private static AzureTextToSpeech AzureHd(SequenceHandler handler) =>
+        new(new SpeechOptions { AzureKey = "chave-azure", AzurePitch = "+25%" }, new HttpClient(handler),
+            NullLogger<AzureTextToSpeech>.Instance);
+
+    [Fact]
+    public async Task Azure_padrao_e_a_thalita_hd_sem_mexer_no_tom()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.OK);
+        Assert.NotNull(await AzureHd(handler).SynthesizeAsync("Haha, que demais!", CancellationToken.None));
+
+        var ssml = Assert.Single(handler.Bodies);
+        Assert.Contains("name='pt-BR-Thalita:DragonHDLatestNeural'", ssml);
+        // A HD tira a entonação do texto: tom/velocidade forçados deixariam a fala travada.
+        Assert.DoesNotContain("prosody", ssml);
+        Assert.DoesNotContain("<lang", ssml);
+        Assert.Contains("Haha, que demais!", ssml);
+    }
+
+    [Fact]
+    public async Task Azure_hd_recusada_vai_pra_thalita_comum_e_nao_insiste()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.BadRequest, HttpStatusCode.OK);
+        var azure = AzureHd(handler);
+
+        Assert.NotNull(await azure.SynthesizeAsync("oi", CancellationToken.None));
+        Assert.Equal(2, handler.Bodies.Count);
+        Assert.Contains("pt-BR-ThalitaMultilingualNeural", handler.Bodies[1]);
+        Assert.Contains("pitch='+25%'", handler.Bodies[1]);  // na comum, o tom do robozinho continua valendo
+
+        // Já sabe que a HD não existe aqui: a próxima frase vai direto na reserva.
+        Assert.NotNull(await azure.SynthesizeAsync("tudo bem?", CancellationToken.None));
+        Assert.Equal(3, handler.Bodies.Count);
+        Assert.Contains("pt-BR-ThalitaMultilingualNeural", handler.Bodies[2]);
+        Assert.Equal("pt-BR-ThalitaMultilingualNeural", azure.Voice);
+    }
+
+    [Fact]
+    public async Task Azure_hd_com_falha_passageira_usa_a_reserva_so_dessa_vez()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+        var azure = AzureHd(handler);
+
+        Assert.NotNull(await azure.SynthesizeAsync("oi", CancellationToken.None));
+        Assert.Contains("pt-BR-ThalitaMultilingualNeural", handler.Bodies[1]);
+        Assert.Equal("pt-BR-Thalita:DragonHDLatestNeural", azure.Voice);  // na próxima tenta a HD de novo
     }
 
     [Fact]
