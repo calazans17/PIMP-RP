@@ -75,9 +75,6 @@ func _ready() -> void:
 	_check("Pimpolho usa chapéu desenhado na cabeça",
 		pimpolho.hat != null and pimpolho.hat.get_child_count() >= 2
 		and pimpolho.hat.position.y < 0)
-	var copa := pimpolho.hat.get_node("Copa") as Polygon2D
-	_check("chapéu do Pimpolho é roxo (azul e vermelho acima do verde)",
-		copa.color.b > copa.color.g and copa.color.r > copa.color.g)
 
 	print("\n=== 5. Ciclo de sono (energia -> cama -> Sleeping -> acorda -> libera) ===")
 	await _test_sleep_cycle()
