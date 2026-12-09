@@ -34,6 +34,7 @@ extends Node2D
 
 var _last_recording: AudioStreamWAV
 var screen_layout: PimpolhoScreenLayout
+var pet: PimpolhoPet
 
 func _ready() -> void:
 	voice_recorder.recording_finished.connect(_on_recording_finished)
@@ -68,6 +69,17 @@ func _ready() -> void:
 	var lights := PimpolhoNerdLights.new()
 	lights.name = "NerdLights"
 	$Background.add_child(lights)
+	# Gatinho fantasma do Pimpolho: filho direto da Room pra entrar no y-sort junto
+	# com ele e os móveis. Quando o Pimpolho comenta dele, vira fala no balão.
+	pet = PimpolhoPet.new()
+	pet.name = "Pet"
+	pet.position = Vector2(480, 1000)
+	pet.pimpolho = pimpolho
+	pet.state_machine = state_machine
+	pet.area = life_controller.walkable_area
+	add_child(pet)
+	pet.comentou.connect(func(texto: String): chat.show_speech(texto, 3.5))
+	chat.pet = pet
 	screen_layout = PimpolhoScreenLayout.new()
 	screen_layout.name = "ScreenLayout"
 	add_child(screen_layout)

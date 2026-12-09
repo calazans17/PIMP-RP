@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 09/12/2026 — Ganhei um gatinho fantasma de estimação! Ele passeia pelo quarto, às vezes me segue e dorme na cama comigo. Se você tocar nele, ele mia e dá um pulinho. Ele sente fome com o tempo: eu dou comida e te aviso como ele tá (um carinho seu também ajuda).
+
 - 09/12/2026 — Consertei o sininho: agora ele lista o que tá pendente (pedidos em andamento, pull requests abertos e o que falhou), cada um com título, estado e link, e o selo mostra quantos são.
 - 09/12/2026 — Ganhei um sininho no canto de cima: toca nele e eu mostro tudo que te avisei (pull requests, pendências, resultados das rotinas). O selo vermelho conta o que você ainda não viu.
 - 09/12/2026 — Voz nova: com a chave da Azure (AZURE_SPEECH_KEY) no servidor, eu falo com a voz da Thalita, natural e fofinha, um tiquinho mais aguda. Se a Azure falhar, volto pra minha voz de antes.

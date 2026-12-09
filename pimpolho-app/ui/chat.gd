@@ -33,6 +33,7 @@ signal listening_changed(active: bool)
 var brain_client: PimpolhoBrainClient
 var brain_actions: PimpolhoBrainActions
 var pimpolho: Node2D
+var pet: PimpolhoPet
 var state_machine: PimpolhoStateMachine
 var life_controller: PimpolhoLifeController
 var voice_recorder: Node
@@ -477,6 +478,15 @@ func poke_pimpolho() -> void:
 	if voice != null:
 		voice.beep()
 
+## O gatinho é pequeno e fica na frente do Pimpolho, então é testado antes dele.
+func _is_on_pet(screen_pos: Vector2) -> bool:
+	if pet == null:
+		return false
+	var at := pet.get_global_transform_with_canvas().origin
+	var scale := screen_layout.view_scale if screen_layout != null else 1.0
+	var lift := 58.0 if pet.sleeping else 0.0
+	return absf(screen_pos.x - at.x) < 32.0 * scale and screen_pos.y > at.y - (60.0 + lift) * scale and screen_pos.y < at.y + 10.0 * scale
+
 func _is_on_pimpolho(screen_pos: Vector2) -> bool:
 	if pimpolho == null:
 		return false
@@ -675,6 +685,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	_last_tap_ms = now
 	if is_ringing():
 		stop_ringing()
+	elif _is_on_pet(event.position):
+		pet.touch()
 	elif _is_on_pimpolho(event.position):
 		poke_pimpolho()
 

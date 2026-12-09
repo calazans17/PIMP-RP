@@ -115,6 +115,9 @@ func _ready() -> void:
 	print("\n=== 16. Painel de alertas ===")
 	_test_alerts()
 
+	print("\n=== 17. Gatinho de estimação ===")
+	await _test_pet()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -1070,3 +1073,40 @@ func _test_alerts() -> void:
 	chat.alerts.clear()
 	chat._save_alerts()
 	chat._update_alerts_badge()
+
+# ---------------------------------------------------------------------------
+# 17. Gatinho de estimação
+# ---------------------------------------------------------------------------
+func _test_pet() -> void:
+	var pet: PimpolhoPet = room.pet
+	_check("gatinho: existe no quarto e a Room o conhece", pet != null and pet.get_parent() == room and room.chat.pet == pet)
+
+	pet.food = 100.0
+	await get_tree().create_timer(0.2).timeout
+	_check("gatinho: a fome cresce com o tempo (comida cai)", pet.food < 100.0)
+
+	pet.food = 10.0
+	pet.touch()
+	_check("gatinho: tocar nele dá um pouco de carinho", pet.food > 10.0)
+	pet.feed()
+	_check("gatinho: dar comida enche a barriguinha", pet.food >= 60.0)
+
+	var falas: Array[String] = []
+	pet.comentou.connect(func(t: String): falas.append(t))
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	pet.food = 10.0
+	pet.comment()
+	_check("gatinho: com fome, o Pimpolho comenta e dá comida", falas.size() == 1 and "fome" in falas[0] and pet.food > 10.0)
+	pet.food = 50.0
+	pet.comment()
+	_check("gatinho: meio faminto, o Pimpolho comenta sem dar comida", falas.size() == 2 and pet.food == 50.0)
+	state_machine.change_state(PimpolhoState.State.THINKING)
+	pet.comment()
+	_check("gatinho: o Pimpolho não comenta no meio da conversa", falas.size() == 2)
+
+	state_machine.change_state(PimpolhoState.State.SLEEPING)
+	pet._sync_sleep()
+	_check("gatinho: dorme quando o Pimpolho dorme", pet.sleeping)
+	state_machine.change_state(PimpolhoState.State.IDLE)
+	pet._sync_sleep()
+	_check("gatinho: acorda quando o Pimpolho acorda", not pet.sleeping)
