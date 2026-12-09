@@ -91,6 +91,9 @@ var _alerts_button: Button
 var _alerts_badge: Label
 var _alerts_open := false
 const ALERTS_FILE := "user://alertas.json"
+## Pendências que o Core manda (lista inteira a cada vez): titulo, estado, url.
+var projects: Array = []
+const PROJECT_STATES := {"em_andamento": "Em andamento", "pr_aberto": "Pull request aberto", "falhou": "Falhou"}
 const ALERTS_MAX := 50
 const ALERT_KINDS := {"aviso": "Aviso", "pr": "Pull request", "pendencia": "Pendência", "rotina": "Rotina"}
 ## Espaço de cima que o celular usa (câmera/notch): a fileira de cima desce esse tanto.
@@ -156,6 +159,7 @@ func setup() -> void:
 	brain_actions.speech.connect(show_speech)
 	brain_actions.panel.connect(show_panel)
 	brain_actions.alert.connect(add_alert)
+	brain_actions.projects.connect(set_projects)
 	_load_alerts()
 	if voice != null:
 		brain_actions.voice = voice
@@ -1114,11 +1118,31 @@ func add_alert(item: Dictionary) -> void:
 	_save_alerts()
 	_update_alerts_badge()
 
+## Troca a lista de pendências (o Core manda tudo de novo a cada mudança).
+func set_projects(items: Array) -> void:
+	projects.clear()
+	for item in items:
+		if item is Dictionary and PROJECT_STATES.has(str(item.get("estado", ""))):
+			projects.append({"titulo": str(item.get("titulo", "")), "estado": str(item["estado"]),
+				"url": str(item.get("url", ""))})
+	if _alerts_open and _panel.visible:
+		_show_alerts()
+	_update_alerts_badge()
+
 ## Quantos alertas ainda não foram vistos.
 func unread_alerts() -> int:
 	var count := 0
 	for item in alerts:
 		if not item["lido"]:
+			count += 1
+	return count
+
+## Número do selo: pendências + avisos não vistos. Alertas de pull request e de pendência
+## já aparecem como pendência, então não entram de novo na conta.
+func badge_count() -> int:
+	var count := projects.size()
+	for item in alerts:
+		if not item["lido"] and item["tipo"] not in ["pr", "pendencia"]:
 			count += 1
 	return count
 
@@ -1131,6 +1155,8 @@ func toggle_alerts() -> void:
 
 func _show_alerts() -> void:
 	var text := ""
+	for p in projects:
+		text += "[%s] %s\n%s\n\n" % [PROJECT_STATES[p["estado"]], p["titulo"], p["url"]]
 	for item in alerts:
 		item["lido"] = true
 		text += "[%s] %s\n%s\n\n" % [ALERT_KINDS[item["tipo"]], item["titulo"], item["texto"]]
@@ -1142,7 +1168,7 @@ func _show_alerts() -> void:
 func _update_alerts_badge() -> void:
 	if _alerts_badge == null:
 		return
-	var unread := unread_alerts()
+	var unread := badge_count()
 	_alerts_badge.visible = unread > 0
 	_alerts_badge.text = str(unread) if unread < 100 else "99+"
 

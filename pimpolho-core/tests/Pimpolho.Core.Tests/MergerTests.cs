@@ -70,6 +70,29 @@ public class MergerTests : IDisposable
         Assert.Equal(ProjectStatus.Applied, (await queue.ListAsync(CancellationToken.None)).Single(r => r.Id == id).Status);
     }
 
+    [Fact]
+    public void Painel_de_alertas_recebe_so_as_pendencias_com_titulo_estado_e_link()
+    {
+        ProjectRequest Make(string title, string status, string? pr = null) =>
+            new() { Id = title, Title = title, Description = "d", Status = status, PrUrl = pr };
+
+        var args = NoticeBoard.PendingProjects([
+            Make("Aberto", ProjectStatus.PullRequest, "https://github.com/x/y/pull/8"),
+            Make("Rodando", ProjectStatus.Running),
+            Make("Quebrou", ProjectStatus.Failed),
+            Make("Aplicado", ProjectStatus.Applied, "https://github.com/x/y/pull/9"),
+            Make("Na fila", ProjectStatus.Pending),
+        ]);
+
+        var itens = args["itens"]!.AsArray();
+        Assert.Equal(3, itens.Count);
+        Assert.Equal("Aberto", (string?)itens[0]!["titulo"]);
+        Assert.Equal("pr_aberto", (string?)itens[0]!["estado"]);
+        Assert.Equal("https://github.com/x/y/pull/8", (string?)itens[0]!["url"]);
+        Assert.Equal("em_andamento", (string?)itens[1]!["estado"]);
+        Assert.Equal("falhou", (string?)itens[2]!["estado"]);
+    }
+
     [Theory]
     [InlineData("""[{"name":"core","status":"IN_PROGRESS","conclusion":""}]""", "rodando")]
     [InlineData("[]", "rodando")]

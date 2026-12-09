@@ -38,6 +38,28 @@ public sealed class NoticeBoard(string dir, SessionHub hub, ILogger<NoticeBoard>
         finally { _lock.Release(); }
     }
 
+    /// <summary>
+    /// Itens pendentes do painel de alertas do app: pedidos em andamento, com pull request
+    /// aberto ou que falharam. O app troca a lista inteira a cada envio (lista vazia limpa).
+    /// </summary>
+    public static JsonObject PendingProjects(IEnumerable<Tasks.ProjectRequest> all)
+    {
+        var items = new JsonArray();
+        foreach (var r in all.Where(r => r.Status is Tasks.ProjectStatus.Running or Tasks.ProjectStatus.PullRequest
+                                                   or Tasks.ProjectStatus.Failed).TakeLast(20))
+            items.Add(new JsonObject
+            {
+                ["titulo"] = Cut(r.Title, 80),
+                ["estado"] = r.Status,
+                ["url"] = r.PrUrl ?? "",
+            });
+        return new JsonObject { ["itens"] = items };
+    }
+
+    /// <summary>Manda a lista de pendências pro app (se ele estiver aberto; senão ele recebe ao conectar).</summary>
+    public Task BroadcastProjectsAsync(IEnumerable<Tasks.ProjectRequest> all, CancellationToken ct) =>
+        hub.BroadcastActionAsync("projetos", PendingProjects(all), ct);
+
     /// <summary>Entrega os avisos guardados pra uma conexão que acabou de abrir.</summary>
     public async Task FlushAsync(Func<string, JsonObject, Task> send, CancellationToken ct)
     {

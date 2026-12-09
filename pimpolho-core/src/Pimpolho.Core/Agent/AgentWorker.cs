@@ -54,9 +54,11 @@ public sealed class AgentWorker(
         var running = next with { Status = ProjectStatus.Running };
         await queue.SaveAsync(running, ct);
         await Say($"Comecei o projeto {next.Title}. Te aviso quando terminar.", ct);
+        await notices.BroadcastProjectsAsync(await queue.ListAsync(ct), ct);
 
         var done = await agent.RunAsync(running, ct);
         await queue.SaveAsync(done, ct);
+        await notices.BroadcastProjectsAsync(await queue.ListAsync(ct), ct);
 
         // O resultado vai pela caixa de avisos: se o app estiver fechado, ele conta quando abrir.
         switch (done.Status)

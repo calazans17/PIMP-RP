@@ -157,7 +157,7 @@ app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent
 }));
 
 app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub, ISpeechToText stt,
-    SpeechOptions speech, NoticeBoard notices, ITextToSpeech tts, ILoggerFactory loggers) =>
+    SpeechOptions speech, NoticeBoard notices, ITextToSpeech tts, ILoggerFactory loggers, ProjectQueue projectQueue) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -176,6 +176,9 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
             await Task.Delay(TimeSpan.FromSeconds(2), context.RequestAborted);
             await notices.FlushAsync((name, args) => session.SendSpontaneousActionAsync(name, args, context.RequestAborted),
                 context.RequestAborted);
+            // Pendências do painel de alertas (o app só sabe delas por aqui).
+            await session.SendSpontaneousActionAsync("projetos",
+                NoticeBoard.PendingProjects(await projectQueue.ListAsync(context.RequestAborted)), context.RequestAborted);
         }, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
         await session.RunAsync(context.RequestAborted);
     }
