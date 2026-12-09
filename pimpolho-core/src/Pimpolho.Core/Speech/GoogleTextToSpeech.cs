@@ -58,11 +58,17 @@ public sealed class GoogleTextToSpeech(SpeechOptions options, HttpClient http, I
     }
 }
 
-/// <summary>Tenta a voz principal (Google); se não der, a reserva (Piper).</summary>
-public sealed class FallbackTextToSpeech(ITextToSpeech primary, ITextToSpeech backup) : ITextToSpeech, IDisposable
+/// <summary>Tenta a voz principal (Azure ou Google); se não der, a reserva (a próxima, até o Piper/Kokoro).</summary>
+public sealed class FallbackTextToSpeech(ITextToSpeech primary, ITextToSpeech backup, string primaryName = "google")
+    : ITextToSpeech, IDisposable
 {
     /// <summary>Qual voz está valendo (aparece no /health).</summary>
-    public string Name => primary.Ready ? "google" : backup.Ready ? (backup as PiperTextToSpeech)?.Engine ?? "local" : "nenhuma";
+    public string Name => primary.Ready ? primaryName : !backup.Ready ? "nenhuma" : backup switch
+    {
+        FallbackTextToSpeech next => next.Name,
+        PiperTextToSpeech local => local.Engine,
+        _ => "local",
+    };
 
     public void Dispose()
     {

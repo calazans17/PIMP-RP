@@ -82,6 +82,74 @@ public class GoogleVoiceTests
         Assert.Equal(0, piper.Calls);
     }
 
+    private static AzureTextToSpeech Azure(FakeHandler handler, string key = "chave-azure") =>
+        new(new SpeechOptions { AzureKey = key }, new HttpClient(handler), NullLogger<AzureTextToSpeech>.Instance);
+
+    private sealed class WavHandler(HttpStatusCode status, byte[] body) : HttpMessageHandler
+    {
+        public HttpRequestMessage? Last { get; private set; }
+        public string? LastBody { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Last = request;
+            LastBody = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(status) { Content = new ByteArrayContent(body) };
+        }
+    }
+
+    [Fact]
+    public async Task Azure_pede_a_thalita_em_portugues_com_tom_e_devolve_wav()
+    {
+        var handler = new WavHandler(HttpStatusCode.OK, Wav.FromPcm16([1, 0, 2, 0], 24000));
+        var azure = new AzureTextToSpeech(new SpeechOptions { AzureKey = "chave-azure" }, new HttpClient(handler),
+            NullLogger<AzureTextToSpeech>.Instance);
+
+        var wav = await azure.SynthesizeAsync("Oi! Tudo <bem> & você?", CancellationToken.None);
+
+        Assert.NotNull(wav);
+        Assert.True(Wav.IsWav(wav));
+        Assert.Equal("https://brazilsouth.tts.speech.microsoft.com/cognitiveservices/v1", handler.Last!.RequestUri!.ToString());
+        // A chave vai no cabeçalho, nunca na URL.
+        Assert.Equal("chave-azure", handler.Last.Headers.GetValues("Ocp-Apim-Subscription-Key").Single());
+        Assert.Equal("riff-24khz-16bit-mono-pcm", handler.Last.Headers.GetValues("X-Microsoft-OutputFormat").Single());
+        Assert.Contains("pt-BR-ThalitaMultilingualNeural", handler.LastBody);
+        Assert.Contains("<lang xml:lang='pt-BR'>", handler.LastBody);  // multilíngue: força português
+        Assert.Contains("pitch='+8%'", handler.LastBody);
+        Assert.Contains("Oi! Tudo &lt;bem&gt; &amp; você?", handler.LastBody);  // texto escapado no SSML
+    }
+
+    [Fact]
+    public void Azure_voz_comum_nao_precisa_forcar_a_lingua()
+    {
+        var ssml = AzureTextToSpeech.Ssml("oi", new SpeechOptions { AzureVoice = "pt-BR-FranciscaNeural", AzurePitch = "0%" });
+        Assert.DoesNotContain("<lang", ssml);
+        Assert.Contains("pitch='0%'", ssml);
+    }
+
+    [Fact]
+    public async Task Azure_sem_chave_fica_desligada()
+    {
+        var azure = Azure(new FakeHandler(HttpStatusCode.OK, "{}"), key: "");
+        Assert.False(azure.Ready);
+        Assert.Null(await azure.SynthesizeAsync("oi", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Azure_falhou_cai_na_voz_local_e_o_nome_diz_qual_vale()
+    {
+        var azure = Azure(new FakeHandler(HttpStatusCode.Unauthorized, "{}"));
+        var local = new FakeTts(Wav.FromPcm16([1, 0], 22050));
+        var voz = new FallbackTextToSpeech(azure, new FallbackTextToSpeech(Google(new FakeHandler(HttpStatusCode.OK, "{}"), key: ""), local), "azure");
+
+        Assert.NotNull(await voz.SynthesizeAsync("oi", CancellationToken.None));
+        Assert.Equal(1, local.Calls);
+        Assert.Equal("azure", voz.Name);
+        var semAzure = new FallbackTextToSpeech(Azure(new FakeHandler(HttpStatusCode.OK, "{}"), key: ""),
+            new FallbackTextToSpeech(Google(new FakeHandler(HttpStatusCode.OK, "{}"), key: ""), local), "azure");
+        Assert.Equal("local", semAzure.Name);  // sem chave nenhuma: vale a voz do servidor
+    }
+
     [Fact]
     public void Tom_do_pimpolho_so_muda_a_taxa_do_wav()
     {

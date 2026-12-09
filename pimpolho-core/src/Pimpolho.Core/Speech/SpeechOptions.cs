@@ -62,4 +62,15 @@ public sealed class SpeechOptions
     /// <summary>Qual voz do Google. Ouça as opções na página do Chirp 3 HD e troque por Speech__GoogleVoice.</summary>
     public string GoogleVoice { get; set; } = "pt-BR-Chirp3-HD-Puck";
     public double GoogleSpeakingRate { get; set; } = 1.05;
+
+    /// <summary>Chave da voz da Azure (Speech, plano Free F0). Vazia = desligada. Vem de AZURE_SPEECH_KEY.</summary>
+    public string AzureKey { get; set; } = "";
+    /// <summary>Região do recurso Speech (a mesma do portal). Vem de AZURE_SPEECH_REGION.</summary>
+    public string AzureRegion { get; set; } = "brazilsouth";
+    /// <summary>Voz da Azure. Troque por Speech__AzureVoice (ex: pt-BR-FranciscaNeural, pt-BR-ThalitaNeural).</summary>
+    public string AzureVoice { get; set; } = "pt-BR-ThalitaMultilingualNeural";
+    /// <summary>Tom (ex: +8%, +15%, 0%). Mais agudo = mais "bichinho", sem distorcer: a Azure já gera assim.</summary>
+    public string AzurePitch { get; set; } = "+8%";
+    /// <summary>Velocidade (ex: 0%, +10%, -5%).</summary>
+    public string AzureRate { get; set; } = "+0%";
 }

@@ -54,12 +54,19 @@ builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
     string.IsNullOrWhiteSpace(speechOptions.ModelDir) ? Path.Combine(options.DataDir, "modelos") : speechOptions.ModelDir,
     sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
 builder.Services.AddHostedService<SpeechWarmup>();
-// Voz: a do Google (natural, com emoção) se tiver a chave; o Piper fica de reserva.
+// Voz: a da Azure (Thalita) ou a do Google se tiver a chave; a local (Piper/Kokoro) fica de reserva.
 if (string.IsNullOrWhiteSpace(speechOptions.GoogleKey))
     speechOptions.GoogleKey = Environment.GetEnvironmentVariable("GOOGLE_TTS_KEY") ?? "";
+if (string.IsNullOrWhiteSpace(speechOptions.AzureKey))
+    speechOptions.AzureKey = Environment.GetEnvironmentVariable("AZURE_SPEECH_KEY") ?? "";
+if (Environment.GetEnvironmentVariable("AZURE_SPEECH_REGION") is { Length: > 0 } azureRegion)
+    speechOptions.AzureRegion = azureRegion;
 builder.Services.AddSingleton<ITextToSpeech>(sp => new FallbackTextToSpeech(
-    new GoogleTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<GoogleTextToSpeech>>()),
-    new PiperTextToSpeech(speechOptions, new ProcessRunner(), sp.GetRequiredService<ILogger<PiperTextToSpeech>>())));
+    new AzureTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<AzureTextToSpeech>>()),
+    new FallbackTextToSpeech(
+        new GoogleTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<GoogleTextToSpeech>>()),
+        new PiperTextToSpeech(speechOptions, new ProcessRunner(), sp.GetRequiredService<ILogger<PiperTextToSpeech>>())),
+    "azure"));
 builder.Services.AddHostedService<AgentWorker>();
 var repoNames = agentOptions.Repos.Keys.Concat(agentOptions.GitHubRepos.Keys).Distinct().ToList();
 // Auto-desenvolvimento: com o agente ligado (GH_TOKEN), ele pode aplicar o pull request que fez em si mesmo.
