@@ -47,8 +47,16 @@ if [ ! -f .env ]; then
   read -rsp "CLAUDE_CODE_OAUTH_TOKEN: " CLAUDE_TOKEN </dev/tty; echo
   echo "Cole o token do GitHub (pro Pimpolho mexer em projetos). Enter pra pular."
   read -rsp "GH_TOKEN: " GH </dev/tty; echo
-  echo "Cole a chave da voz do Google (Text-to-Speech, voz com emoção). Enter pra pular."
-  read -rsp "GOOGLE_TTS_KEY: " VOZ </dev/tty; echo
+  echo "Cole a chave da voz da Azure (Speech, CHAVE 1 do portal; voz da Thalita). Enter pra pular."
+  read -rsp "AZURE_SPEECH_KEY: " AZURE </dev/tty; echo
+  if [ -n "$AZURE" ]; then
+    read -rp "Região do Speech [brazilsouth]: " AZURE_REGIAO </dev/tty
+    AZURE_REGIAO="${AZURE_REGIAO:-brazilsouth}"
+    VOZ=""
+  else
+    echo "Cole a chave da voz do Google (Text-to-Speech, voz com emoção). Enter pra pular."
+    read -rsp "GOOGLE_TTS_KEY: " VOZ </dev/tty; echo
+  fi
   IP="$(curl -fsS https://api.ipify.org || curl -fsS https://ifconfig.me)"
   SENHA="$(openssl rand -hex 16)"
   umask 077
@@ -57,6 +65,7 @@ if [ ! -f .env ]; then
     echo "PIMPOLHO__TOKEN=$SENHA"
     [ -n "$GH" ] && echo "GH_TOKEN=$GH"
     [ -n "$VOZ" ] && echo "GOOGLE_TTS_KEY=$VOZ"
+    if [ -n "$AZURE" ]; then echo "AZURE_SPEECH_KEY=$AZURE"; echo "AZURE_SPEECH_REGION=$AZURE_REGIAO"; fi
     echo "DOMINIO=${IP//./-}.sslip.io"
     # Pouca memória: modelo de voz (ouvido) leve.
     if [ "$MEM_MB" -lt 2500 ]; then echo "SPEECH_MODEL=tiny"; fi
