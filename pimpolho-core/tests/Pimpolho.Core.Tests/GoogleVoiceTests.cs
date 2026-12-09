@@ -134,11 +134,12 @@ public class GoogleVoiceTests
     }
 
     private static AzureTextToSpeech AzureHd(SequenceHandler handler) =>
-        new(new SpeechOptions { AzureKey = "chave-azure", AzurePitch = "+25%" }, new HttpClient(handler),
+        new(new SpeechOptions { AzureKey = "chave-azure", AzurePitch = "+25%", AzureVoice = "pt-BR-Thalita:DragonHDLatestNeural",
+                AzureVoiceReserva = "pt-BR-ThalitaMultilingualNeural" }, new HttpClient(handler),
             NullLogger<AzureTextToSpeech>.Instance);
 
     [Fact]
-    public async Task Azure_padrao_e_a_thalita_hd_sem_mexer_no_tom()
+    public async Task Azure_thalita_hd_vai_sem_mexer_no_tom()
     {
         var handler = new SequenceHandler(HttpStatusCode.OK);
         Assert.NotNull(await AzureHd(handler).SynthesizeAsync("Haha, que demais!", CancellationToken.None));
