@@ -1040,7 +1040,8 @@ func _test_alerts() -> void:
 	_check("alertas: ação alerta guarda o item (mais novo primeiro)",
 		chat.alerts.size() == 2 and chat.alerts[1]["tipo"] == "pr")
 	_check("alertas: tipo desconhecido vira aviso", chat.alerts[0]["tipo"] == "aviso")
-	_check("alertas: selo mostra 2 pendentes", chat._alerts_badge.visible and chat._alerts_badge.text == "2")
+	_check("alertas: selo conta só o aviso (o pull request vem como pendência)",
+		chat._alerts_badge.visible and chat._alerts_badge.text == "1")
 
 	chat.toggle_alerts()
 	_check("alertas: botão abre o painel com os itens", chat._panel.visible and chat._panel_title.text == "Alertas"
@@ -1049,6 +1050,25 @@ func _test_alerts() -> void:
 
 	chat.toggle_alerts()
 	_check("alertas: tocar de novo fecha o painel", not chat._panel.visible)
+
+	# Pendências que o Core manda (<projetos>): em andamento, PR aberto e falhou; aplicado nem chega.
+	_core({"type": "action", "name": "projetos", "args": {"itens": [
+		{"titulo": "Toggle de alertas", "estado": "pr_aberto", "url": "https://github.com/x/y/pull/8"},
+		{"titulo": "Voltar chapéu original", "estado": "em_andamento", "url": ""},
+		{"titulo": "Coisa que quebrou", "estado": "falhou", "url": ""},
+		{"titulo": "Já feito", "estado": "aplicado", "url": ""}]}})
+	_check("alertas: ação projetos guarda só as 3 pendências", chat.projects.size() == 3)
+	_check("alertas: selo mostra a contagem de pendências",
+		chat._alerts_badge.visible and chat._alerts_badge.text == "3")
+	chat.toggle_alerts()
+	_check("alertas: painel lista título, estado e link",
+		"Toggle de alertas" in chat._panel_text.text and "Pull request aberto" in chat._panel_text.text
+		and "github.com/x/y/pull/8" in chat._panel_text.text and "Em andamento" in chat._panel_text.text
+		and "Falhou" in chat._panel_text.text and not "Já feito" in chat._panel_text.text)
+	_check("alertas: abrir o painel não zera a contagem das pendências", chat._alerts_badge.text == "3")
+	_core({"type": "action", "name": "projetos", "args": {"itens": []}})
+	_check("alertas: lista vazia limpa as pendências e o selo", chat.projects.is_empty() and not chat._alerts_badge.visible)
+	chat.toggle_alerts()
 
 	chat.alerts.clear()
 	chat._save_alerts()

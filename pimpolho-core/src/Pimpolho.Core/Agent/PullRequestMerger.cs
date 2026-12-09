@@ -49,6 +49,7 @@ public sealed class PullRequestMerger(
         if (!outcome.Merged) return outcome;
 
         await queue.SaveAsync(request with { Status = ProjectStatus.Applied, UpdatedAt = DateTime.UtcNow }, ct);
+        await notices.BroadcastProjectsAsync(await queue.ListAsync(ct), ct);
         if (outcome.AppChanged && outcome.Sha is not null)
             _ = Task.Run(() => WatchUpdateAsync(request.Title, outcome.Sha), CancellationToken.None);
         return outcome;
