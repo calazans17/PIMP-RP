@@ -31,9 +31,12 @@ sudo -E apt-get install -y -qq docker-compose-v2 || sudo -E apt-get install -y -
 sudo systemctl enable --now docker
 
 echo "==> Abrindo as portas 80 e 443 no firewall do Ubuntu..."
+# Na Oracle a lista INPUT já vem com regras (entra na posição 5, antes do REJECT); na Azure
+# ela vem vazia e a posição 5 não existe: aí entra no começo.
 for port in 80 443; do
   sudo iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null || \
-    sudo iptables -I INPUT 5 -p tcp -m state --state NEW --dport "$port" -j ACCEPT
+    sudo iptables -I INPUT 5 -p tcp -m state --state NEW --dport "$port" -j ACCEPT 2>/dev/null || \
+    sudo iptables -I INPUT 1 -p tcp -m state --state NEW --dport "$port" -j ACCEPT
 done
 sudo netfilter-persistent save >/dev/null 2>&1 || true
 
