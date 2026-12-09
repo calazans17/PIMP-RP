@@ -164,6 +164,7 @@ func setup() -> void:
 	_load_alerts()
 	if voice != null:
 		brain_actions.voice = voice
+		brain_actions.laughed.connect(voice.giggle)
 		brain_actions.voice_expected.connect(voice.expect_server_audio)
 		brain_actions.voice_audio.connect(voice.play_wav)
 		brain_actions.speech.connect(func(text, _s): voice.speak(text))

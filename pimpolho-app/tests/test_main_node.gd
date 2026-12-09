@@ -733,6 +733,19 @@ func _test_voice() -> void:
 	room.brain_actions.apply("voz_audio", {"texto": "x"})
 	voice.stop()
 	_check("último pedaço chegou e parou: acabou a fala", not voice.is_busy())
+	var giggle := PimpolhoVoice.giggle_stream(0)
+	var giggle_seconds := giggle.data.size() / 2.0 / giggle.mix_rate
+	_check("risadinha de robô é gerada em código (curtinha)", giggle_seconds > 0.4 and giggle_seconds < 1.0)
+	_check("cada estilo de risada soa diferente", PimpolhoVoice.giggle_stream(1).data != giggle.data)
+	var giggles_before: int = voice._giggle_style
+	room.brain_actions.apply("falar", {"texto": "Haha, essa foi boa!", "voz": "servidor", "partes": 1})
+	_check("fala sem risada=true não ri", voice._giggle_style == giggles_before)
+	voice.stop()
+	room.brain_actions.apply("falar", {"texto": "Haha, essa foi boa!", "voz": "servidor", "partes": 1, "risada": true})
+	_check("fala com risada toca a risadinha antes da voz", voice._giggle_style == giggles_before + 1
+		and voice.is_busy() and voice._pending_parts == 1)
+	room.brain_actions.apply("voz_audio", {"texto": "Essa foi boa!"})
+	voice.stop()
 	var beep := PimpolhoVoice.beep_stream(1)
 	_check("bipezinho de robô é gerado em código (curto)", beep.data.size() > 2000
 		and beep.data.size() / 2.0 / beep.mix_rate < 0.5)

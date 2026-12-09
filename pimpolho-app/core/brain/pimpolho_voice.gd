@@ -128,6 +128,15 @@ func beep() -> void:
 		_play_stream(beep_stream(_beep_style))
 		_beep_style += 1
 
+## Risadinha de robô (a fala tinha "haha"): toca antes da voz, no lugar do bipe.
+## Não depende do /voz bip: é parte do jeito dele falar, então só respeita o /voz off.
+var _giggle_style := 0
+
+func giggle() -> void:
+	if enabled:
+		_play_stream(giggle_stream(_giggle_style))
+		_giggle_style += 1
+
 func set_beeps(value: bool) -> void:
 	beeps = value
 	var cfg := ConfigFile.new()
@@ -158,6 +167,44 @@ static func beep_stream(style: int) -> AudioStreamWAV:
 			var env := minf(1.0, minf(k * 12.0, (1.0 - k) * 8.0))
 			data.append_array(_s16(wave * env * 0.32))
 		for i in int(0.025 * rate):  # respiro entre as notas
+			data.append_array(_s16(0.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream
+
+## "Hihihi" de robozinho feito em código: 4 ou 5 sílabas curtas, cada uma subindo um
+## pouquinho de tom, e a risada inteira descendo (é o desenho de uma risada de verdade).
+## Um sopro de ruído no começo de cada sílaba faz o "h", e o tremidinho (vibrato) deixa
+## ela viva em vez de um apito.
+static func giggle_stream(style: int) -> AudioStreamWAV:
+	var rate := 22050
+	var styles := [
+		[1500.0, 5, 0.075],  # hihihihi fininho
+		[1250.0, 4, 0.085],  # hehehe
+		[1700.0, 4, 0.065],  # ihihih rapidinho
+	]
+	var s: Array = styles[posmod(style, styles.size())]
+	var base: float = s[0]
+	var count: int = s[1]
+	var length: float = s[2]
+	var data := PackedByteArray()
+	var phase := 0.0
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 7 + style  # mesma risada pro mesmo estilo (e pros testes)
+	for n in count:
+		var top := base * pow(0.93, n)  # cada "hi" um tiquinho mais grave
+		var samples := int(length * rate)
+		for i in samples:
+			var k := float(i) / samples
+			var freq := top * lerpf(0.92, 1.08, k) * (1.0 + 0.03 * sin(TAU * 28.0 * i / rate))
+			phase += TAU * freq / rate
+			var tone := sin(phase) * 0.75 + sin(phase * 2.0) * 0.15
+			var breath := noise.randf_range(-1.0, 1.0) * maxf(0.0, 1.0 - k * 6.0) * 0.35
+			var env := minf(1.0, minf(k * 10.0, (1.0 - k) * 5.0))
+			data.append_array(_s16((tone * env + breath) * 0.3 * (1.0 - 0.08 * n)))
+		for i in int(0.045 * rate):  # respiro entre os "hi"
 			data.append_array(_s16(0.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS

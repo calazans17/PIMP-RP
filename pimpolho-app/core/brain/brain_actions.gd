@@ -13,6 +13,9 @@ signal speech(text: String, seconds: float)
 ## A voz desta fala vem do Core (Piper): a Voice não usa a voz do celular.
 ## Sai ANTES do speech.
 signal voice_expected(parts: int)
+## A fala tem risada ("haha"): o Core tirou ela da voz e o app toca a risadinha de robô.
+## Sai antes do voice_expected (a risada toca primeiro, no lugar do bipe).
+signal laughed
 ## Áudio da fala gerado no Core (WAV).
 signal voice_audio(wav: PackedByteArray)
 signal panel(title: String, text: String)
@@ -88,6 +91,8 @@ func apply(name: String, args: Dictionary) -> bool:
 	match name:
 		"falar":
 			var audio := str(args.get("audio", ""))
+			if bool(args.get("risada", false)):
+				laughed.emit()
 			if audio != "" or str(args.get("voz", "")) == "servidor":
 				voice_expected.emit(int(args.get("partes", 1)))
 			if audio != "":
