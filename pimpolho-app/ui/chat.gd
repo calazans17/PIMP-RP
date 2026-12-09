@@ -80,6 +80,11 @@ var listener: PimpolhoListener
 var _listen_button: Button
 var _listen_icon: Control
 var _update_icon: Control
+var _alerts_button: Button
+var _alerts_badge: Label
+## Última lista de pendências que o Core mandou (alertas, pull requests, pedidos).
+var pending_items: Array = []
+var _alerts_open := false
 ## "Atualizar" | "Buscando..." | "Reabrir": o botão é só ícone, o estado fica aqui.
 var update_state := "Atualizar"
 var _chip: PanelContainer
@@ -125,6 +130,7 @@ func setup() -> void:
 	brain_client.transcript_received.connect(_on_transcript)
 	brain_client.transcript_ignored.connect(func(id): _listen_ids.erase(id))
 	brain_client.turn_finished.connect(_on_turn_finished)
+	brain_client.pending_received.connect(_on_pending_received)
 	brain_actions.app_command.connect(run_app_command)
 	alarm_clock = PimpolhoAlarmClock.new()
 	alarm_clock.name = "AlarmClock"
@@ -498,6 +504,62 @@ func run_app_command(command: String) -> void:
 				get_tree().create_timer(20.0).timeout.connect(func(): _reopen_when_ready = false)
 			get_tree().create_timer(3.0).timeout.connect(update_now)  # deixa ele terminar a fala
 
+# --- alertas ---------------------------------------------------------------------
+
+## Botão de alertas: liga = abre o painel com o que está pendente; desliga = fecha.
+func toggle_alerts() -> void:
+	if _alerts_open:
+		_close_panel()
+		return
+	brain_client.request_pending()
+	_open_alerts()
+
+func is_alerts_open() -> bool:
+	return _alerts_open
+
+func _open_alerts() -> void:
+	show_panel("Alertas", format_pending(pending_items))
+	_alerts_open = true  # depois do show_panel, que zera isso pra painéis comuns
+	_update_alerts_button()
+
+func _on_pending_received(items: Array) -> void:
+	pending_items = items
+	_update_alerts_button()
+	if _alerts_open:
+		_open_alerts()  # a lista chegou com o painel já aberto: atualiza o texto
+
+## Selo com a contagem no botão (some quando não tem nada) e botão aceso enquanto o painel está aberto.
+func _update_alerts_button() -> void:
+	if _alerts_button == null:
+		return
+	_alerts_badge.text = "99+" if pending_items.size() > 99 else str(pending_items.size())
+	_alerts_badge.visible = not pending_items.is_empty()
+	_alerts_button.tooltip_text = "Alertas (%d)" % pending_items.size() if not pending_items.is_empty() else "Alertas"
+	_paint_round(_alerts_button, ACCENT if _alerts_open else PILL_COLOR, not _alerts_open)
+
+## Texto do painel de alertas, em seções (o link do pull request vira toque via linkify).
+static func format_pending(items: Array) -> String:
+	if items.is_empty():
+		return "Nada pendente. Tudo em dia!"
+	var sections := [
+		["aviso", "Alertas e avisos"], ["pr", "Pull requests"],
+		["pedido", "Pedidos de projeto"], ["resultado", "Resultados de rotinas"]]
+	var out: PackedStringArray = []
+	for section in sections:
+		var lines: PackedStringArray = []
+		for item in items:
+			if not item is Dictionary or str(item.get("tipo", "")) != section[0]:
+				continue
+			var line := "• %s — %s" % [item.get("titulo", ""), item.get("status", "")]
+			if str(item.get("texto", "")) != "":
+				line += "\n   " + str(item["texto"])
+			if str(item.get("link", "")) != "":
+				line += "\n   " + str(item["link"])
+			lines.append(line)
+		if not lines.is_empty():
+			out.append("%s (%d)\n%s" % [section[1], lines.size(), "\n".join(lines)])
+	return "\n\n".join(out)
+
 func _on_listen_pressed() -> void:
 	set_listening_mode(listener == null or not listener.enabled)
 
@@ -683,6 +745,8 @@ static func beep_stream() -> AudioStreamWAV:
 	return stream
 
 func _on_action(name: String, args: Dictionary) -> void:
+	if name == "falar" and brain_actions != null and not brain_actions.is_waiting():
+		brain_client.request_pending()  # aviso do Core por conta própria: a contagem do selo mudou
 	if not brain_actions.apply(name, args):
 		print("🧠 Ação não aplicada: %s %s" % [name, args])
 
@@ -696,6 +760,7 @@ func server_description() -> String:
 
 func _on_connection_changed(connected: bool, brain_name: String) -> void:
 	if connected:
+		brain_client.request_pending()  # já mostra o selo de pendências no botão de alertas
 		var stt := brain_client.stt_status
 		_status_label.text = brain_name + (" · reserva" if brain_client.active == "reserva" else "")
 		_status_label.tooltip_text = "Voz: %s" % (stt if stt != "" else "?")
@@ -757,6 +822,8 @@ func _hide_bubble_after(my_id: int, seconds: float) -> void:
 	)
 
 func show_panel(title: String, text: String) -> void:
+	_alerts_open = false  # outro painel tomou o lugar da lista de alertas
+	_update_alerts_button()
 	_panel_title.text = title
 	_panel_text.text = linkify(text)
 	_panel_scroll.scroll_vertical = 0
@@ -765,6 +832,8 @@ func show_panel(title: String, text: String) -> void:
 	_pop(_panel)
 
 func _close_panel() -> void:
+	_alerts_open = false
+	_update_alerts_button()
 	_panel.visible = false
 	_dim.visible = _confirm.visible
 
@@ -863,6 +932,27 @@ func _build_ui() -> void:
 	_update_icon = _update_button.get_child(0)
 	_update_button.pressed.connect(update_now)
 	top_buttons.add_child(_update_button)
+	_alerts_button = _top_button("bell")
+	_alerts_button.tooltip_text = "Alertas"
+	_alerts_button.pressed.connect(toggle_alerts)
+	top_buttons.add_child(_alerts_button)
+	# Selo vermelho com a contagem, no canto de cima do botão.
+	_alerts_badge = Label.new()
+	_alerts_badge.visible = false
+	_alerts_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_alerts_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alerts_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_alerts_badge.custom_minimum_size = Vector2(26, 26)
+	_alerts_badge.position = Vector2(34, -6)
+	_alerts_badge.add_theme_font_size_override("font_size", 16)
+	_alerts_badge.add_theme_color_override("font_color", Color(1, 1, 1))
+	var badge_style := StyleBoxFlat.new()
+	badge_style.bg_color = REC_COLOR
+	badge_style.set_corner_radius_all(13)
+	badge_style.content_margin_left = 6
+	badge_style.content_margin_right = 6
+	_alerts_badge.add_theme_stylebox_override("normal", badge_style)
+	_alerts_button.add_child(_alerts_badge)
 
 	# Barra de conversa: uma pílula escura com a caixa de texto e dois botões redondos.
 	_bar = PanelContainer.new()
@@ -1143,6 +1233,12 @@ func _draw_icon(c: Control) -> void:
 			c.draw_circle(m + Vector2(-7, 0), 3.5, white)
 			c.draw_arc(m + Vector2(-7, 0), 8.0, -0.9, 0.9, 10, white, 2.5, true)
 			c.draw_arc(m + Vector2(-7, 0), 14.0, -0.8, 0.8, 12, white, 2.5, true)
+		"bell":
+			# Sininho: cúpula, corpo, aba de baixo e badalo.
+			c.draw_arc(m + Vector2(0, -3), 9.0, PI, TAU, 16, white, 3.0, true)
+			c.draw_rect(Rect2(m + Vector2(-9, -3), Vector2(18, 10)), white)
+			c.draw_rect(Rect2(m + Vector2(-12, 5), Vector2(24, 4)), white)
+			c.draw_circle(m + Vector2(0, 13), 3.0, white)
 		"refresh":
 			# Setinha girando (atualizar).
 			c.draw_arc(m, 9.0, 0.6, TAU - 0.4, 24, white, 2.6, true)

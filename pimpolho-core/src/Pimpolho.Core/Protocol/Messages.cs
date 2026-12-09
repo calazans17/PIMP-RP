@@ -74,6 +74,8 @@ public sealed record OutboundMessage
     public string? Version { get; init; }
     public string? Stt { get; init; }
     public string? Text { get; init; }
+    /// <summary>pendencias: a lista do painel de alertas (ver PendingList).</summary>
+    public JsonArray? Items { get; init; }
     /// <summary>transcript do modo ouvinte que não era pro Pimpolho (sem o nome, ou barulho).</summary>
     public bool? Ignorado { get; init; }
 
@@ -88,6 +90,8 @@ public sealed record OutboundMessage
 
     public static OutboundMessage ConfirmRequest(string? replyTo, string requestId, string title, string summary) =>
         new() { Type = "confirm_request", ReplyTo = replyTo, RequestId = requestId, Title = title, Summary = summary };
+
+    public static OutboundMessage Pending(JsonArray items) => new() { Type = "pendencias", Items = items };
 
     public static OutboundMessage Done(string? replyTo) => new() { Type = "done", ReplyTo = replyTo };
 

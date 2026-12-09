@@ -115,6 +115,9 @@ func _ready() -> void:
 	print("\n=== 15. Servidor principal (PC) com reserva (nuvem) ===")
 	_test_server_fallback()
 
+	print("\n=== 16. Botão de alertas e pendências ===")
+	_test_alerts()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -1021,3 +1024,35 @@ func _test_server_fallback() -> void:
 	var linked: String = room.chat.linkify("veja https://exemplo.com/a. [x]")
 	_check("link vira tocável e colchete fica escapado",
 		"[url=https://exemplo.com/a]" in linked and "[lb]x]" in linked and linked.ends_with(". [lb]x]"))
+
+
+# ---------------------------------------------------------------------------
+# 16. Botão de alertas: selo com a contagem e painel com as pendências
+# ---------------------------------------------------------------------------
+func _test_alerts() -> void:
+	var chat = room.chat
+	_check("botão de alertas é redondo e sem texto",
+		chat._alerts_button.text == "" and chat._alerts_button.custom_minimum_size == Vector2(56, 56))
+	_check("sem pendências: sem selo", not chat._alerts_badge.visible)
+	_core({"type": "pendencias", "items": [
+		{"tipo": "aviso", "titulo": "Servidor", "status": "não visto", "texto": "Cuidado!"},
+		{"tipo": "pr", "titulo": "Chapéu azul", "status": "aberto, pronto pra aplicar", "link": "https://github.com/x/y/pull/9"},
+		{"tipo": "pedido", "titulo": "Robô", "status": "falhou", "texto": "deu ruim"},
+		{"tipo": "resultado", "titulo": "Vagas", "status": "não visto", "texto": "1. Vaga A"}]})
+	_check("selo mostra a contagem", chat._alerts_badge.visible and chat._alerts_badge.text == "4")
+	var text: String = chat.format_pending(chat.pending_items)
+	_check("lista tem as quatro seções", "Alertas e avisos (1)" in text and "Pull requests (1)" in text
+		and "Pedidos de projeto (1)" in text and "Resultados de rotinas (1)" in text)
+	_check("pull request mostra título, status e link",
+		"Chapéu azul — aberto, pronto pra aplicar" in text and "https://github.com/x/y/pull/9" in text)
+	chat.toggle_alerts()
+	_check("ligar abre o painel de alertas", chat.is_alerts_open() and chat.is_panel_visible())
+	chat.toggle_alerts()
+	_check("desligar fecha o painel", not chat.is_alerts_open() and not chat.is_panel_visible())
+	chat.toggle_alerts()
+	chat.show_panel("Outro", "texto")
+	_check("outro painel tira o botão de ligado", not chat.is_alerts_open())
+	chat._close_panel()
+	_core({"type": "pendencias", "items": []})
+	_check("sem pendências: selo some e painel diz que está em dia",
+		not chat._alerts_badge.visible and "Nada pendente" in chat.format_pending([]))

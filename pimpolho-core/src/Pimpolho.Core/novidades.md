@@ -1,5 +1,6 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 09/12/2026 — Ganhei um botão de sininho no canto de cima: ele tem um selinho com quantas pendências eu tenho pra você e, ao ligar, abre a lista com avisos, pull requests (com link), pedidos de projeto e resultados de rotinas que você ainda não viu.
 - 09/12/2026 — Voz nova: com a chave da Azure (AZURE_SPEECH_KEY) no servidor, eu falo com a voz da Thalita, natural e fofinha, um tiquinho mais aguda. Se a Azure falhar, volto pra minha voz de antes.
 - 09/12/2026 — Agora, quando a tela do celular acende, eu reconecto sozinho com o servidor. Chega de ficar "sem Core" depois de deixar o celular dormir.
 - 08/12/2026 — Reserva consertada: com o PC desligado eu ficava esperando ele pra sempre e nunca ia pra nuvem. Agora desisto do PC em 20 segundos e vou pra reserva sozinho.

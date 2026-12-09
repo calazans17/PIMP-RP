@@ -13,6 +13,7 @@ seção 3).
 | `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status`, `escuta` (opcional) | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). `escuta`: `palavra` (modo ouvinte: só vale se tiver o nome "Pimpolho") ou `conversa` (modo ouvinte logo depois de ele responder: só barulho é ignorado). |
 | `confirm` | `request_id`, `approved` | Resposta a um `confirm_request`. |
 | `reset` | — | Esquece a conversa (`/reset` no chat). |
+| `pendencias` | — | O app quer a lista do botão de alertas (ao conectar, ao abrir o painel e quando o Core avisa algo sozinho). |
 
 `status` é o retrato do Pimpolho naquele instante (`LifeController.get_status()`):
 
@@ -30,6 +31,7 @@ seção 3).
 | `transcript` | `reply_to`, `text`, `ignorado` (opcional) | O que o Core entendeu de um `audio_message` (vazio = não entendeu). Depois vem a resposta normal. Com `ignorado: true` (modo ouvinte, não era pro Pimpolho) não vem resposta, só o `done`. |
 | `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). Sem `reply_to` = o Core falando por conta própria (ex: aviso do agente de código). |
 | `confirm_request` | `reply_to`, `request_id`, `title`, `summary` | Ação AMARELA: mostre e pergunte. Sem resposta em 30 s, conta como "não". |
+| `pendencias` | `items` | Resposta a `pendencias`: lista de `{tipo, titulo, status, texto?, link?}`. `tipo`: `aviso` e `resultado` (avisos guardados que o app ainda não recebeu), `pr` (pull request aberto, pronto pra aplicar) e `pedido` (pedido de projeto aguardando, em andamento ou que falhou). |
 | `done` | `reply_to` | Acabou a resposta àquela mensagem. |
 | `error` | `reply_to`, `message` | Algo deu errado (token, JSON, mensagem vazia...). |
 
