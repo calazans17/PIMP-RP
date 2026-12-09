@@ -782,7 +782,7 @@ func _test_listener() -> void:
 	listener.feed(_tone(0.8, 0.3), 16000.0)
 	listener.feed(_tone(0.5, 0.001), 16000.0)
 	_check("ouvinte: ainda falando (pausa curta) não manda nada", got.is_empty() and listener.is_speaking())
-	listener.feed(_tone(0.7, 0.001), 16000.0)
+	listener.feed(_tone(1.0, 0.001), 16000.0)
 	_check("ouvinte: parou de falar -> manda um trecho", got.size() == 1)
 	var seconds: float = got[0].size() / 2.0 / 16000.0 if got.size() == 1 else 0.0
 	_check("ouvinte: trecho tem a fala inteira (+ um pouco de antes e o silêncio)", seconds > 1.5 and seconds < 2.6)
@@ -806,7 +806,7 @@ func _test_listener() -> void:
 	_check("interromper: o eco da própria voz não interrompe", barges[0] == 0 and not talker.is_speaking())
 	talker.feed(_tone(0.5, 0.4), 16000.0)  # alguém fala bem mais alto
 	_check("interromper: falar alto por cima dele interrompe", barges[0] == 1 and talker.barged and not talker.paused)
-	talker.feed(_tone(1.0, 0.001), 16000.0)
+	talker.feed(_tone(1.5, 0.001), 16000.0)
 	_check("interromper: o que a pessoa falou vira um trecho normal", talk_got.size() == 1 and not talker.barged)
 	talker.queue_free()
 
