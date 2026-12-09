@@ -14,6 +14,8 @@ public static class ProjectStatus
     public const string Failed = "falhou";
     /// <summary>Pull request aplicado (merge) pelo próprio Pimpolho, a pedido do dono.</summary>
     public const string Applied = "aplicado";
+    /// <summary>Pull request fechado no GitHub sem aplicar (sai do painel de alertas).</summary>
+    public const string Closed = "fechado";
 }
 
 /// <summary>Um pedido de projeto. Fica salvo como JSON em {DataDir}/projetos/{Id}.json.</summary>

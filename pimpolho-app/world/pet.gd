@@ -20,6 +20,8 @@ const FOOD_PECKISH := 60.0
 
 var food := 80.0
 var sleeping := false
+## Gorrinho de Papai Noel (a Room liga na época de Natal; ver world/natal.gd).
+var gorro := false
 
 ## Onde ele pode andar (a Room passa o mesmo retângulo do Pimpolho).
 var area := Rect2(90.0, 720.0, 540.0, 400.0)
@@ -165,9 +167,17 @@ func _draw() -> void:
 		draw_circle(base + Vector2(-6, eye_y), 2.5, Color8(40, 40, 70))
 		draw_circle(base + Vector2(6, eye_y), 2.5, Color8(40, 40, 70))
 	draw_circle(base + Vector2(0, -22.0), 1.8, Color8(240, 150, 170))
+	# Gorrinho no alto da cabeça, entre as orelhas: o mesmo do Pimpolho, menor, virando
+	# pro lado que o gatinho olha.
+	var acima := 0.0
+	if gorro:
+		draw_set_transform(base + Vector2(0, -38), -0.15 * s, Vector2(0.6 * s, 0.6))
+		PimpolhoNatal.desenhar_gorro(self)
+		draw_set_transform(Vector2.ZERO)
+		acima = -10.0
 	# Balãozinho de texto (miau, nham, zzz) e, com fome, uma gotinha de preocupação.
 	var font := ThemeDB.fallback_font
 	if _say_left > 0.0:
-		draw_string(font, base + Vector2(-24, -56), _say, HORIZONTAL_ALIGNMENT_CENTER, 48.0, 18, Color.WHITE)
+		draw_string(font, base + Vector2(-24, -56 + acima), _say, HORIZONTAL_ALIGNMENT_CENTER, 48.0, 18, Color.WHITE)
 	elif food < FOOD_HUNGRY and not sleeping:
-		draw_string(font, base + Vector2(-8, -54), "?", HORIZONTAL_ALIGNMENT_CENTER, 16.0, 20, Color8(255, 200, 120))
+		draw_string(font, base + Vector2(-8, -54 + acima), "?", HORIZONTAL_ALIGNMENT_CENTER, 16.0, 20, Color8(255, 200, 120))

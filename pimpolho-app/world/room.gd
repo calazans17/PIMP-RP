@@ -83,6 +83,8 @@ func _ready() -> void:
 	pet.pimpolho = pimpolho
 	pet.state_machine = state_machine
 	pet.area = life_controller.walkable_area
+	# No Natal o gatinho também ganha gorrinho, igual ao do dono.
+	pet.gorro = PimpolhoNatal.epoca(Time.get_date_dict_from_system())
 	add_child(pet)
 	pet.comentou.connect(func(texto: String): chat.show_speech(texto, 3.5))
 	chat.pet = pet
