@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 09/12/2026 — Aprendi a dar risadinha! Quando algo é engraçado eu solto um "hihihi" de robozinho em vez de ler "ha ha". E minha fala ficou mais solta: pausa mais curta na vírgula e sem buraco entre uma frase e outra.
+
 - 09/12/2026 — Natal caprichado: meu gorro agora tá vermelhinho de verdade (com a barra e o pompom brancos), o gatinho ganhou um gorrinho igual e o quarto tem guirlanda, bolinhas na prateleira, meias penduradas, presentes no pé da árvore e flocos de papel na parede. E arrumei duas coisas dos avisos: cancelar "o lembrete do boleto" apaga só esse (antes apagava todos os lembretes), e pull request que você aplicou ou fechou direto no GitHub sai do sininho sozinho.
 
 - 09/12/2026 — Chegou o Natal no meu quarto! Tô de gorro de Papai Noel, tem um pinheirinho com luzes e bolinhas do lado da janela, um festão piscando na cortina e neve caindo lá fora. Fica tudo assim até o Dia de Reis (6/jan) e depois eu guardo sozinho.

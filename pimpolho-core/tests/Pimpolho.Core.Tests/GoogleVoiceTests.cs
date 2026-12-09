@@ -171,6 +171,22 @@ public class GoogleVoiceTests
     }
 
     [Fact]
+    public async Task Azure_recusou_as_pausas_tenta_sem_elas_e_nao_insiste()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.BadRequest, HttpStatusCode.OK);
+        var azure = new AzureTextToSpeech(new SpeechOptions { AzureKey = "chave-azure" }, new HttpClient(handler),
+            NullLogger<AzureTextToSpeech>.Instance);
+
+        Assert.NotNull(await azure.SynthesizeAsync("Oi, tudo bem?", CancellationToken.None));
+        Assert.Contains("mstts:silence", handler.Bodies[0]);
+        Assert.DoesNotContain("mstts:silence", handler.Bodies[1]);
+        Assert.Contains("pt-BR-ThalitaMultilingualNeural", handler.Bodies[1]);  // mesma voz, não trocou
+
+        Assert.NotNull(await azure.SynthesizeAsync("E aí?", CancellationToken.None));
+        Assert.DoesNotContain("mstts:silence", handler.Bodies[2]);
+    }
+
+    [Fact]
     public async Task Azure_hd_com_falha_passageira_usa_a_reserva_so_dessa_vez()
     {
         var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
@@ -179,6 +195,21 @@ public class GoogleVoiceTests
         Assert.NotNull(await azure.SynthesizeAsync("oi", CancellationToken.None));
         Assert.Contains("pt-BR-ThalitaMultilingualNeural", handler.Bodies[1]);
         Assert.Equal("pt-BR-Thalita:DragonHDLatestNeural", azure.Voice);  // na próxima tenta a HD de novo
+    }
+
+    [Fact]
+    public void Azure_encurta_a_pausa_da_virgula_e_das_pontas()
+    {
+        var ssml = AzureTextToSpeech.Ssml("Oi, tudo bem?", new SpeechOptions());
+        Assert.Contains("xmlns:mstts='https://www.w3.org/2001/mstts'", ssml);
+        Assert.Contains("<mstts:silence type='Comma-exact' value='90ms'/>", ssml);
+        Assert.Contains("<mstts:silence type='Leading-exact' value='40ms'/>", ssml);
+        Assert.Contains("<mstts:silence type='Tailing-exact' value='40ms'/>", ssml);
+        // O silence vem antes do prosody, dentro da voz.
+        Assert.True(ssml.IndexOf("mstts:silence", StringComparison.Ordinal) < ssml.IndexOf("<prosody", StringComparison.Ordinal));
+
+        var semPausa = AzureTextToSpeech.Ssml("oi", new SpeechOptions { AzurePausaVirgula = "", AzurePausaPontas = "" });
+        Assert.DoesNotContain("mstts:silence", semPausa);
     }
 
     [Fact]
@@ -288,4 +319,25 @@ public class KokoroVoiceTests : IDisposable
         using var tts = new PiperTextToSpeech(options, new CapturingRunner(), NullLogger<PiperTextToSpeech>.Instance);
         Assert.False(tts.Ready);
     }
+}
+
+public class RisadaTests
+{
+    [Theory]
+    [InlineData("Haha, que demais!", "Que demais!")]
+    [InlineData("Que demais, hahaha!", "Que demais!")]
+    [InlineData("Eita hehe, essa foi boa.", "Eita, essa foi boa.")]
+    [InlineData("kkkk tá bom", "Tá bom")]
+    [InlineData("HAHAHA", "")]
+    public void Tira_a_risada_do_texto_da_voz(string texto, string esperado)
+    {
+        Assert.True(Laugh.Has(texto));
+        Assert.Equal(esperado, Laugh.Strip(texto));
+    }
+
+    [Theory]
+    [InlineData("Oi, tudo bem?")]
+    [InlineData("Vou dar uma olhada na hora.")]
+    [InlineData("Que horas são?")]
+    public void Fala_sem_risada_fica_igual(string texto) => Assert.False(Laugh.Has(texto));
 }

@@ -22,6 +22,9 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
     /// </summary>
     private volatile bool _mainRefused;
 
+    /// <summary>Pausas curtas ligadas (desliga sozinho se a Azure recusar o SSML com elas).</summary>
+    private volatile bool _pauses = true;
+
     /// <summary>A voz que vale agora: a principal, ou a reserva depois que a principal foi recusada.</summary>
     public string Voice => _mainRefused && HasReserve ? options.AzureVoiceReserva.Trim() : options.AzureVoice.Trim();
 
@@ -34,6 +37,13 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
         var clean = PiperTextToSpeech.Clean(text);
         var voice = Voice;
         var (wav, status) = await RequestAsync(clean, voice, ct);
+        if (wav is null && status == 400 && _pauses && !IsHd(voice))
+        {
+            // Recusou o SSML: pode ser o ajuste de pausas. Tira e tenta de novo (e não insiste nele).
+            _pauses = false;
+            logger.LogWarning("Azure recusou o SSML com pausas curtas; seguindo sem elas");
+            (wav, status) = await RequestAsync(clean, voice, ct);
+        }
         if (wav is not null || !HasReserve || voice != options.AzureVoice.Trim()) return wav;
         // A principal falhou: tenta a reserva nesta mesma frase (o dono não fica sem a Thalita).
         if (status is 400 or 404)
@@ -51,7 +61,7 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, Url)
             {
-                Content = new StringContent(Ssml(text, options, voice), Encoding.UTF8, "application/ssml+xml"),
+                Content = new StringContent(Ssml(text, options, voice, _pauses), Encoding.UTF8, "application/ssml+xml"),
             };
             // A chave vai no cabeçalho (e não na URL) pra não aparecer em log de requisição.
             request.Headers.Add("Ocp-Apim-Subscription-Key", options.AzureKey.Trim());
@@ -82,19 +92,28 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
     /// A voz HD vai sem tom nem velocidade: ela tira a entonação do próprio texto (e não
     /// aceita todo SSML), então mexer nisso só deixaria a fala travada.
     /// </summary>
-    public static string Ssml(string text, SpeechOptions options, string? voice = null)
+    public static string Ssml(string text, SpeechOptions options, string? voice = null, bool pauses = true)
     {
         voice ??= options.AzureVoice.Trim();
         var body = SecurityElement.Escape(text);
-        var head = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='pt-BR'>" +
+        var head = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
+                   "xmlns:mstts='https://www.w3.org/2001/mstts' xml:lang='pt-BR'>" +
                    $"<voice name='{SecurityElement.Escape(voice)}'>";
         if (IsHd(voice)) return head + body + "</voice></speak>";
+        // Pausas mais curtas: na vírgula e nas pontas de cada pedaço (senão a fala sai picotada).
+        if (pauses)
+            head += Silence("Comma-exact", options.AzurePausaVirgula) +
+                Silence("Leading-exact", options.AzurePausaPontas) +
+                Silence("Tailing-exact", options.AzurePausaPontas);
         if (voice.Contains("Multilingual", StringComparison.OrdinalIgnoreCase))
             body = $"<lang xml:lang='pt-BR'>{body}</lang>";
         return head +
                $"<prosody pitch='{SecurityElement.Escape(options.AzurePitch)}' rate='{SecurityElement.Escape(options.AzureRate)}'>" +
                body + "</prosody></voice></speak>";
     }
+
+    private static string Silence(string type, string value) =>
+        string.IsNullOrWhiteSpace(value) ? "" : $"<mstts:silence type='{type}' value='{SecurityElement.Escape(value.Trim())}'/>";
 
     public static bool IsHd(string voice) => voice.Contains(":DragonHD", StringComparison.OrdinalIgnoreCase);
 }

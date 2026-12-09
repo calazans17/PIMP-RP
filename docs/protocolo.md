@@ -37,7 +37,7 @@ seção 3).
 
 | name | args | Nível | No Godot |
 | --- | --- | --- | --- |
-| `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo |
+| `falar` | `texto` (≤ 300) | VERDE | Balão + estado SPEAKING por um tempo. Com `risada: true` (o texto tinha "haha"/"hehe"/"kkk"), o app toca a risadinha de robô antes da voz; o Core já tirou a risada do áudio |
 | `backup` | `memoria` (lista de fatos), `conversa` (últimas trocas) | — | Não é ferramenta: o Core manda depois de cada resposta; o app guarda e devolve no `hello` (campo `backup`), pra memória sobreviver a um servidor que perdeu o disco. |
 | `comando_app` | `comando`: `ouvir_ligar`, `ouvir_desligar`, `atualizar`, `servidor_principal`, `servidor_reserva` ou `servidor_auto` | VERDE | Liga/desliga o modo ouvinte, procura versão nova do app e reabre, ou escolhe o servidor (principal, reserva ou automático). |
 | `alarme` | `tipo` (`timer`, `alarme`, `lembrete`, `cancelar`), `segundos`, `horario` (HH:mm), `data` (dd/MM/yyyy), `texto` | VERDE | Marca no celular (fica em `user://alarmes.json` e toca com o app aberto, mesmo sem o Core). O app manda a lista em `status.alarmes`. |

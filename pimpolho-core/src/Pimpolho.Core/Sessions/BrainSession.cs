@@ -212,9 +212,14 @@ public sealed class BrainSession(
             await SendAsync(OutboundMessage.Action(replyTo, name, args), ct);
             return;
         }
-        var chunks = VoiceChunks.Split(text);
+        // Risada vira som de robô no app; a voz fala só o resto.
+        var laugh = Laugh.Has(text);
+        var chunks = VoiceChunks.Split(laugh ? Laugh.Strip(text) : text);
         var marked = (JsonObject)args.DeepClone();
         marked["voz"] = "servidor";
+        if (laugh) marked["risada"] = true;
+        // Só risada ("hahaha!"): um pedaço vazio, pro app não ficar esperando áudio.
+        if (chunks.Count == 0) chunks.Add("");
         marked["partes"] = chunks.Count;  // o app segue "falando" até o último pedaço
         await SendAsync(OutboundMessage.Action(replyTo, name, marked), ct);
 
@@ -230,6 +235,7 @@ public sealed class BrainSession(
                 var voice = new JsonObject { ["texto"] = chunk };
                 try
                 {
+                    if (chunk.Length == 0) { await SafeSendAsync(OutboundMessage.Action(replyTo, "voz_audio", voice)); continue; }
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     var wav = await tts.SynthesizeAsync(chunk, CancellationToken.None);  // o Piper tem limite próprio (20 s)
                     timings?.Record("voz", clock.ElapsedMilliseconds);

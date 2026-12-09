@@ -188,3 +188,28 @@ public static class VoiceChunks
         return chunks;
     }
 }
+
+/// <summary>
+/// Risada escrita ("haha", "hehe", "kkk", "rsrs"): a voz lê isso seco ("rá rá") ou soletra,
+/// então ela sai do texto da voz e o app toca uma risadinha de robô no lugar (risada=true).
+/// O balão continua com o texto original.
+/// </summary>
+public static class Laugh
+{
+    private static readonly System.Text.RegularExpressions.Regex Pattern = new(
+        @"\b(?:h[aeiu]){2,}h?\b|\b(?:rs){2,}\b|\bk{3,}\b[,.!]*\s*",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    public static bool Has(string text) => Pattern.IsMatch(text);
+
+    /// <summary>O texto sem a risada (e sem a vírgula/espaço que sobrar dela).</summary>
+    public static string Strip(string text)
+    {
+        var clean = System.Text.RegularExpressions.Regex.Replace(Pattern.Replace(text, ""), @"^[\s,.!]+", "");
+        clean = System.Text.RegularExpressions.Regex.Replace(clean, @"\s*,\s*([.!?])", "$1");
+        clean = System.Text.RegularExpressions.Regex.Replace(clean, @"\s+([,.!?])", "$1");
+        clean = System.Text.RegularExpressions.Regex.Replace(clean, @"\s{2,}", " ").Trim();
+        // Começo de fala com letra maiúscula (a voz entona melhor como começo de frase).
+        return clean.Length > 0 ? char.ToUpper(clean[0]) + clean[1..] : clean;
+    }
+}

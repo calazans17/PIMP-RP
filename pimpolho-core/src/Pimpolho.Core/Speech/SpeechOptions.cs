@@ -81,4 +81,14 @@ public sealed class SpeechOptions
     public string AzurePitch { get; set; } = "+8%";
     /// <summary>Velocidade (ex: 0%, +10%, -5%).</summary>
     public string AzureRate { get; set; } = "+0%";
+    /// <summary>
+    /// Pausa na vírgula (a padrão da Azure é longa e deixa a fala travada). Vazia = a da Azure.
+    /// Troque por Speech__AzurePausaVirgula (ex: 50ms, 150ms).
+    /// </summary>
+    public string AzurePausaVirgula { get; set; } = "90ms";
+    /// <summary>
+    /// Silêncio no começo e no fim de cada pedaço de áudio: a fala vem em pedaços (uma frase
+    /// por vez) e o silêncio de sobra de um mais o do outro virava um buraco entre as frases.
+    /// </summary>
+    public string AzurePausaPontas { get; set; } = "40ms";
 }
