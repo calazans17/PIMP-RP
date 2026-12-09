@@ -115,6 +115,9 @@ func _ready() -> void:
 	print("\n=== 15. Servidor principal (PC) com reserva (nuvem) ===")
 	_test_server_fallback()
 
+	print("\n=== 16. Painel de alertas ===")
+	_test_alerts()
+
 	print("\n================================================")
 	print("RESULTADO: %d passou, %d falhou (de %d)" % [_pass, _fail, _pass + _fail])
 	print("================================================\n")
@@ -1021,3 +1024,32 @@ func _test_server_fallback() -> void:
 	var linked: String = room.chat.linkify("veja https://exemplo.com/a. [x]")
 	_check("link vira tocável e colchete fica escapado",
 		"[url=https://exemplo.com/a]" in linked and "[lb]x]" in linked and linked.ends_with(". [lb]x]"))
+
+# ---------------------------------------------------------------------------
+# 16. Painel de alertas (botão com sininho e selo)
+# ---------------------------------------------------------------------------
+func _test_alerts() -> void:
+	var chat = room.chat
+	chat.alerts.clear()
+	chat._update_alerts_badge()
+	_check("alertas: sem nada, o selo fica escondido", not chat._alerts_badge.visible)
+
+	_core({"type": "action", "name": "alerta", "args": {"tipo": "pr", "titulo": "Pull request: Chapéu",
+		"texto": "https://github.com/x/y/pull/9\n\nFeito.", "quando": "2026-12-09T10:00:00Z"}})
+	_core({"type": "action", "name": "alerta", "args": {"tipo": "coisa-estranha", "titulo": "Oi", "texto": "Aviso"}})
+	_check("alertas: ação alerta guarda o item (mais novo primeiro)",
+		chat.alerts.size() == 2 and chat.alerts[1]["tipo"] == "pr")
+	_check("alertas: tipo desconhecido vira aviso", chat.alerts[0]["tipo"] == "aviso")
+	_check("alertas: selo mostra 2 pendentes", chat._alerts_badge.visible and chat._alerts_badge.text == "2")
+
+	chat.toggle_alerts()
+	_check("alertas: botão abre o painel com os itens", chat._panel.visible and chat._panel_title.text == "Alertas"
+		and "Pull request: Chapéu" in chat._panel_text.text)
+	_check("alertas: abrir marca como visto e some o selo", chat.unread_alerts() == 0 and not chat._alerts_badge.visible)
+
+	chat.toggle_alerts()
+	_check("alertas: tocar de novo fecha o painel", not chat._panel.visible)
+
+	chat.alerts.clear()
+	chat._save_alerts()
+	chat._update_alerts_badge()

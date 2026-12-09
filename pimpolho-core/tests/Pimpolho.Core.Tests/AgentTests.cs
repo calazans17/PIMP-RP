@@ -244,8 +244,11 @@ public class AgentTests : IDisposable
         Assert.Equal(1, notices.PendingCount);
         var sent = new List<(string, JsonObject)>();
         await notices.FlushAsync((name, args) => { sent.Add((name, args)); return Task.CompletedTask; }, default);
-        Assert.Equal(["falar", "mostrar_painel"], sent.Select(x => x.Item1).ToArray());
+        Assert.Equal(["falar", "mostrar_painel", "alerta"], sent.Select(x => x.Item1).ToArray());
         Assert.Contains("pull/7", sent[1].Item2["texto"]!.GetValue<string>());
+        // O mesmo aviso vira um item do painel de alertas, do tipo pull request.
+        Assert.Equal("pr", sent[2].Item2["tipo"]!.GetValue<string>());
+        Assert.Contains("pull/7", sent[2].Item2["texto"]!.GetValue<string>());
         Assert.Equal(0, notices.PendingCount);
     }
 

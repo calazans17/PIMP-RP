@@ -81,12 +81,12 @@ public sealed class RoutineRunner(
             var reason = root is null ? result.Describe() : root["result"]?.ToString() ?? "sem detalhe";
             logger.LogError("Rotina {Name} falhou: {Reason}", routine.Name, reason);
             await notices.PostAsync($"Tentei fazer a rotina {routine.Name}, mas deu erro.",
-                $"Rotina com problema: {routine.Name}", SubscriptionMind.Hint(reason), ct);
+                $"Rotina com problema: {routine.Name}", SubscriptionMind.Hint(reason), ct, "pendencia");
             return;
         }
 
         var speech = Str(reply, "fala") ?? $"Fiz a rotina {routine.Name}.";
-        await notices.PostAsync(speech, Str(reply, "titulo") ?? routine.Name, Str(reply, "texto"), ct);
+        await notices.PostAsync(speech, Str(reply, "titulo") ?? routine.Name, Str(reply, "texto"), ct, "rotina");
     }
 
     private static string? Str(JsonObject obj, string key) =>

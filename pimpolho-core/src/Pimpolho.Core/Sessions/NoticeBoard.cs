@@ -3,8 +3,12 @@ using System.Text.Json.Nodes;
 
 namespace Pimpolho.Core.Sessions;
 
-/// <summary>Um aviso que o Pimpolho dá por conta própria (projeto pronto, resultado de rotina).</summary>
-public sealed record Notice(string Speech, string? Title, string? Text, DateTime CreatedAt);
+/// <summary>
+/// Um aviso que o Pimpolho dá por conta própria (projeto pronto, resultado de rotina).
+/// <paramref name="Kind"/> diz em que grupo ele aparece no painel de alertas do app:
+/// "aviso", "pr" (pull request), "pendencia" (projeto ou rotina que falhou) ou "rotina".
+/// </summary>
+public sealed record Notice(string Speech, string? Title, string? Text, DateTime CreatedAt, string Kind = "aviso");
 
 /// <summary>
 /// Caixa de avisos: se o app estiver aberto, o Pimpolho fala na hora; se não,
@@ -14,9 +18,10 @@ public sealed class NoticeBoard(string dir, SessionHub hub, ILogger<NoticeBoard>
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
-    public async Task PostAsync(string speech, string? title, string? text, CancellationToken ct)
+    public async Task PostAsync(string speech, string? title, string? text, CancellationToken ct,
+        string kind = "aviso")
     {
-        var notice = new Notice(speech, title, text, DateTime.UtcNow);
+        var notice = new Notice(speech, title, text, DateTime.UtcNow, kind);
         if (hub.Count > 0)
         {
             await DeliverAsync(notice, (name, args) => hub.BroadcastActionAsync(name, args, ct));
@@ -63,6 +68,14 @@ public sealed class NoticeBoard(string dir, SessionHub hub, ILogger<NoticeBoard>
                 ["titulo"] = Cut(notice.Title ?? "Pimpolho", 80),
                 ["texto"] = Cut(notice.Text, 2000),
             });
+        // O app guarda este no histórico do painel de alertas (e conta no selo).
+        await send("alerta", new JsonObject
+        {
+            ["tipo"] = notice.Kind,
+            ["titulo"] = Cut(notice.Title ?? notice.Speech, 80),
+            ["texto"] = Cut(notice.Text ?? notice.Speech, 2000),
+            ["quando"] = notice.CreatedAt.ToString("o"),
+        });
     }
 
     private static string Cut(string s, int max) => s.Length <= max ? s : s[..max];
