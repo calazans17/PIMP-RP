@@ -882,6 +882,11 @@ func _test_alarms() -> void:
 	clock.check(now + 9 * 3600.0 + 7 * 3600.0)
 	_check("atrasado demais (app fechado) some sem tocar", rang.size() == 1 and clock.alarms.size() == 1)
 	_check("cancelar todos", clock.handle({"tipo": "cancelar", "texto": "todos"}, now, local) is Dictionary and clock.alarms.is_empty())
+	clock.add("lembrete", now + 60.0, "pagar o boleto")
+	clock.add("lembrete", now + 120.0, "ligar pra vó")
+	_check("cancelar 'lembrete do boleto' apaga só o do boleto",
+		clock.cancel("lembrete do boleto") == 1 and clock.alarms.size() == 1 and clock.alarms[0]["texto"] == "ligar pra vó")
+	_check("cancelar pelo tipo ainda vale quando nenhum texto bate", clock.cancel("lembrete") == 1 and clock.alarms.is_empty())
 	clock.free()
 	reloaded.free()
 
@@ -960,7 +965,20 @@ func _test_screen_layout() -> void:
 	PimpolhoNatal.vestir_gorro(chapeu_teste)
 	_check("natal: o gorro esconde a cartola e não duplica",
 		not copa_teste.visible and chapeu_teste.get_child_count() == 2 and (chapeu_teste.get_node("Gorro") as Node2D).visible)
+	# Polígono que se cruza não triangula e o Godot não desenha nada: era por isso que o
+	# gorro aparecia sem o vermelho.
+	var vermelho := chapeu_teste.get_node("Gorro/Vermelho") as Polygon2D
+	_check("natal: o gorro é vermelho e o cone dá pra desenhar",
+		vermelho.color.r > 0.7 and vermelho.color.g < 0.3 and vermelho.color.b < 0.3
+		and not Geometry2D.triangulate_polygon(vermelho.polygon).is_empty())
+	var barra := chapeu_teste.get_node("Gorro/Barra") as Polygon2D
+	var pompom := chapeu_teste.get_node("Gorro/Pompom") as Polygon2D
+	_check("natal: barra e pontinha brancas, desenháveis",
+		barra.color.v > 0.9 and barra.color.s < 0.1 and pompom.color == barra.color
+		and not Geometry2D.triangulate_polygon(barra.polygon).is_empty()
+		and not Geometry2D.triangulate_polygon(pompom.polygon).is_empty())
 	chapeu_teste.free()
+	_check("natal: o gatinho usa gorro só na época", room.pet.gorro == natal_agora)
 	_check("celular (20:9 e 16:9) fica em pé", PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 2400)) == "vertical"
 		and PimpolhoScreenLayout.mode_for_screen(Vector2(1080, 1920)) == "vertical")
 	_check("tablet (16:10 e 4:3) gira sozinho", PimpolhoScreenLayout.mode_for_screen(Vector2(1600, 2560)) == "auto"

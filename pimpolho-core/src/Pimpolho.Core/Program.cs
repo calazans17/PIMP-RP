@@ -176,7 +176,16 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
             await Task.Delay(TimeSpan.FromSeconds(2), context.RequestAborted);
             await notices.FlushAsync((name, args) => session.SendSpontaneousActionAsync(name, args, context.RequestAborted),
                 context.RequestAborted);
-            // Pendências do painel de alertas (o app só sabe delas por aqui).
+            // Pendências do painel de alertas (o app só sabe delas por aqui). Antes, tira as
+            // de pull request que o dono já aplicou ou fechou direto no GitHub.
+            if (context.RequestServices.GetService<PullRequestMerger>() is { } merger)
+            {
+                try { await merger.RefreshClosedAsync(context.RequestAborted); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    app.Logger.LogWarning("Não deu pra conferir os pull requests: {Error}", ex.Message);
+                }
+            }
             await session.SendSpontaneousActionAsync("projetos",
                 NoticeBoard.PendingProjects(await projectQueue.ListAsync(context.RequestAborted)), context.RequestAborted);
         }, context.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);

@@ -17,6 +17,16 @@ const CRUZ_Y := Vector2(288, 302)
 ## Varão da cortina, onde pendura o festão de luzinhas.
 const VARAO := Vector2(36, 112)
 const VARAO_FIM := 408.0
+## Enfeites da parede, nos vãos que a arte deixa livres (nada em cima de móvel):
+## guirlanda acima das prateleiras, bolinhas penduradas na prateleira de cima, meias
+## na de baixo (à esquerda do quadro), presentes ao pé da árvore e flocos de papel
+## colados na parede, debaixo da janela.
+const GUIRLANDA := Vector2(560, 104)
+const BOLAS_Y := 248.0
+const BOLAS_X := [468.0, 548.0, 648.0]
+const MEIAS_Y := 388.0
+const MEIAS_X := [448.0, 480.0]
+const FLOCOS_PAREDE := [Vector2(132, 556), Vector2(236, 604), Vector2(332, 548), Vector2(84, 652)]
 const FLOCOS := 26
 const CORES_LUZ := [Color8(236, 84, 84), Color8(244, 214, 96), Color8(96, 224, 140), Color8(96, 204, 236)]
 
@@ -30,6 +40,26 @@ static func epoca(data: Dictionary) -> bool:
 	var dia := int(data.get("day", 0))
 	return mes == 12 or (mes == 1 and dia <= 6)
 
+const GORRO_VERMELHO := Color(0.82, 0.13, 0.16)
+const GORRO_BRANCO := Color(0.97, 0.96, 0.94)
+const GORRO_PONTA := Vector2(24, -21)
+
+## Contorno do gorro: cone que tomba pro lado, com a ponta caída. Tem que ser um
+## polígono SIMPLES (sem lados se cruzando): o de antes se cruzava, o Godot não
+## conseguia triangular e simplesmente não desenhava o vermelho (só a barra e o pompom).
+static func gorro_cone() -> PackedVector2Array:
+	return PackedVector2Array([Vector2(-16, 0), Vector2(16, 0), Vector2(13, -12), Vector2(18, -17),
+		GORRO_PONTA, Vector2(20, -26), Vector2(10, -28), Vector2(0, -26), Vector2(-8, -20), Vector2(-14, -10)])
+
+static func gorro_barra() -> PackedVector2Array:
+	return PackedVector2Array([Vector2(-19, -4), Vector2(19, -4), Vector2(19, 4), Vector2(-19, 4)])
+
+static func gorro_pompom() -> PackedVector2Array:
+	var pontos := PackedVector2Array()
+	for i in 10:
+		pontos.append(GORRO_PONTA + Vector2.from_angle(TAU * i / 10.0) * 5.0)
+	return pontos
+
 ## Troca a cartola pelo gorro de Papai Noel. O gorro entra DENTRO do nó do chapéu,
 ## então herda posição, inclinação e o espelhamento quando ele vira de lado.
 static func vestir_gorro(chapeu: Node2D) -> void:
@@ -41,23 +71,20 @@ static func vestir_gorro(chapeu: Node2D) -> void:
 	var gorro := Node2D.new()
 	gorro.name = "Gorro"
 	chapeu.add_child(gorro)
-	var vermelho := Polygon2D.new()
-	vermelho.color = Color(0.82, 0.13, 0.16)
-	# Cone que tomba pro lado, com a ponta caída.
-	vermelho.polygon = PackedVector2Array([Vector2(-16, 0), Vector2(16, 0), Vector2(14, -14),
-		Vector2(8, -26), Vector2(18, -30), Vector2(26, -22), Vector2(20, -20), Vector2(-6, -24), Vector2(-14, -12)])
-	gorro.add_child(vermelho)
-	var barra := Polygon2D.new()
-	barra.color = Color(0.97, 0.96, 0.94)
-	barra.polygon = PackedVector2Array([Vector2(-19, -4), Vector2(19, -4), Vector2(19, 4), Vector2(-19, 4)])
-	gorro.add_child(barra)
-	var pompom := Polygon2D.new()
-	pompom.color = barra.color
-	var pontos := PackedVector2Array()
-	for i in 10:
-		pontos.append(Vector2(25, -22) + Vector2.from_angle(TAU * i / 10.0) * 5.0)
-	pompom.polygon = pontos
-	gorro.add_child(pompom)
+	for parte in [["Vermelho", gorro_cone(), GORRO_VERMELHO], ["Barra", gorro_barra(), GORRO_BRANCO],
+			["Pompom", gorro_pompom(), GORRO_BRANCO]]:
+		var poligono := Polygon2D.new()
+		poligono.name = parte[0]
+		poligono.polygon = parte[1]
+		poligono.color = parte[2]
+		gorro.add_child(poligono)
+
+## O mesmo gorro desenhado direto no _draw de quem chamar (o gatinho, que não tem nós).
+## Antes, ajuste a posição/tamanho com draw_set_transform.
+static func desenhar_gorro(tela: CanvasItem) -> void:
+	tela.draw_colored_polygon(gorro_cone(), GORRO_VERMELHO)
+	tela.draw_colored_polygon(gorro_barra(), GORRO_BRANCO)
+	tela.draw_colored_polygon(gorro_pompom(), GORRO_BRANCO)
 
 func _ready() -> void:
 	# Semente fixa: a neve tem sempre o mesmo "desenho", sem sortear a cada abertura.
@@ -74,7 +101,61 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	_desenhar_neve()
 	_desenhar_festao()
+	_desenhar_enfeites_parede()
 	_desenhar_arvore()
+	_desenhar_presentes()
+
+func _desenhar_enfeites_parede() -> void:
+	var branco := Color(1, 1, 1, 0.55)
+	# Flocos de papel: um "asterisco" de pixel, meio transparente pra não brigar com o quarto.
+	for p: Vector2 in FLOCOS_PAREDE:
+		draw_rect(Rect2(p + Vector2(-2, -10), Vector2(4, 20)), branco)
+		draw_rect(Rect2(p + Vector2(-10, -2), Vector2(20, 4)), branco)
+		for d in [Vector2(-6, -6), Vector2(2, -6), Vector2(-6, 2), Vector2(2, 2)]:
+			draw_rect(Rect2(p + d, Vector2(4, 4)), branco)
+	# Guirlanda: anel de folhinhas com frutinhas vermelhas e um laço embaixo.
+	for i in 16:
+		var a := TAU * i / 16.0
+		var p := (GUIRLANDA + Vector2.from_angle(a) * 20.0).snapped(Vector2(4, 4))
+		draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color8(44, 120, 72) if i % 2 == 0 else Color8(32, 92, 56))
+		if i % 4 == 1:
+			draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Color8(236, 84, 84))
+	var laco := GUIRLANDA + Vector2(0, 20)
+	draw_rect(Rect2(laco + Vector2(-10, -4), Vector2(8, 8)), Color8(210, 40, 48))
+	draw_rect(Rect2(laco + Vector2(2, -4), Vector2(8, 8)), Color8(210, 40, 48))
+	draw_rect(Rect2(laco + Vector2(-2, -2), Vector2(4, 12)), Color8(176, 30, 40))
+	# Bolinhas penduradas na prateleira de cima, balançando de leve.
+	for j in BOLAS_X.size():
+		var x: float = BOLAS_X[j]
+		var fio := 8.0 + (j % 2) * 8.0
+		var balanco := roundf(sin(_t * 1.5 + j) * 1.0) * 2.0
+		draw_line(Vector2(x + 2, BOLAS_Y), Vector2(x + 2 + balanco, BOLAS_Y + fio), Color8(220, 200, 120), 1.0)
+		var cor: Color = CORES_LUZ[j % CORES_LUZ.size()]
+		var bola := Vector2(x - 2 + balanco, BOLAS_Y + fio)
+		draw_rect(Rect2(bola, Vector2(8, 8)), cor)
+		draw_rect(Rect2(bola + Vector2(2, -2), Vector2(4, 2)), Color8(220, 200, 120))
+		draw_rect(Rect2(bola + Vector2(2, 2), Vector2(2, 2)), Color(1, 1, 1, 0.7))
+	# Meias penduradas na prateleira de baixo: punho branco, corpo vermelho/verde e o pé.
+	for k in MEIAS_X.size():
+		var m := Vector2(MEIAS_X[k], MEIAS_Y)
+		var cor := Color8(200, 40, 48) if k == 0 else Color8(44, 120, 72)
+		draw_rect(Rect2(m + Vector2(6, -4), Vector2(4, 4)), Color8(96, 62, 46))
+		draw_rect(Rect2(m + Vector2(2, 6), Vector2(12, 16)), cor)
+		draw_rect(Rect2(m + Vector2(2, 18), Vector2(20, 8)), cor)
+		draw_rect(Rect2(m, Vector2(16, 6)), GORRO_BRANCO)
+
+func _desenhar_presentes() -> void:
+	# Dois pacotinhos no chão, um de cada lado do vaso da árvore.
+	for p in [[Vector2(ARVORE_X - 32, ARVORE_BASE - 16), Vector2(16, 16), Color8(96, 160, 220), Color8(244, 214, 96)],
+			[Vector2(ARVORE_X + 15, ARVORE_BASE - 12), Vector2(20, 12), Color8(200, 40, 48), GORRO_BRANCO]]:
+		var canto: Vector2 = p[0]
+		var tamanho: Vector2 = p[1]
+		var fita: Color = p[3]
+		draw_rect(Rect2(canto, tamanho), p[2])
+		draw_rect(Rect2(canto + Vector2(tamanho.x / 2.0 - 2.0, 0), Vector2(4, tamanho.y)), fita)
+		draw_rect(Rect2(canto + Vector2(0, tamanho.y / 2.0 - 2.0), Vector2(tamanho.x, 4)), fita)
+		draw_rect(Rect2(canto + Vector2(tamanho.x / 2.0 - 6.0, -4), Vector2(4, 4)), fita)
+		draw_rect(Rect2(canto + Vector2(tamanho.x / 2.0 + 2.0, -4), Vector2(4, 4)), fita)
 
 func _desenhar_neve() -> void:
 	for f: Vector4 in _flocos:

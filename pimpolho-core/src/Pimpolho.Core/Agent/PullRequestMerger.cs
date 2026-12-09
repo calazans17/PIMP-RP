@@ -5,7 +5,8 @@ using Pimpolho.Core.Tasks;
 namespace Pimpolho.Core.Agent;
 
 /// <summary>Resultado de "aplicar" um pull request do agente.</summary>
-public sealed record MergeOutcome(bool Merged, string Message, string? Sha = null, bool AppChanged = false);
+public sealed record MergeOutcome(bool Merged, string Message, string? Sha = null, bool AppChanged = false,
+    bool ClosedOnGitHub = false);
 
 /// <summary>
 /// Auto-desenvolvimento: o dono pede uma mudança no Pimpolho -> o agente de
@@ -46,13 +47,39 @@ public sealed class PullRequestMerger(
             return new(false, "Não tenho nenhuma mudança pronta esperando pra aplicar.");
 
         var outcome = await MergeAsync(request.PrUrl!, ct);
-        if (!outcome.Merged) return outcome;
+        if (!outcome.Merged)
+        {
+            // Já aplicado ou fechado direto no GitHub: acerta o estado pra sair do painel.
+            if (outcome.ClosedOnGitHub) await RefreshClosedAsync(ct);
+            return outcome;
+        }
 
         await queue.SaveAsync(request with { Status = ProjectStatus.Applied, UpdatedAt = DateTime.UtcNow }, ct);
         await notices.BroadcastProjectsAsync(await queue.ListAsync(ct), ct);
         if (outcome.AppChanged && outcome.Sha is not null)
             _ = Task.Run(() => WatchUpdateAsync(request.Title, outcome.Sha), CancellationToken.None);
         return outcome;
+    }
+
+    /// <summary>
+    /// Pull requests do agente que o dono aplicou ou fechou direto no GitHub (fora da conversa)
+    /// ficavam "pr_aberto" pra sempre no painel de alertas e no selo do sino. Aqui pergunta ao
+    /// GitHub e acerta: MERGED vira aplicado, CLOSED vira fechado. Devolve quantos mudaram.
+    /// </summary>
+    public async Task<int> RefreshClosedAsync(CancellationToken ct)
+    {
+        var changed = 0;
+        foreach (var r in (await queue.ListAsync(ct)).Where(r => r.Status == ProjectStatus.PullRequest && r.PrUrl is not null))
+        {
+            var view = await Gh(["pr", "view", r.PrUrl!, "--json", "state"], ct);
+            var state = view is { } v && v.TryGetProperty("state", out var s) ? s.GetString() : null;
+            var status = state switch { "MERGED" => ProjectStatus.Applied, "CLOSED" => ProjectStatus.Closed, _ => null };
+            if (status is null) continue;
+            await queue.SaveAsync(r with { Status = status }, ct);
+            changed++;
+        }
+        if (changed > 0) await notices.BroadcastProjectsAsync(await queue.ListAsync(ct), ct);
+        return changed;
     }
 
     public async Task<MergeOutcome> MergeAsync(string prUrl, CancellationToken ct)
@@ -62,7 +89,7 @@ public sealed class PullRequestMerger(
         var root = view.Value;
 
         if (root.GetProperty("state").GetString() != "OPEN")
-            return new(false, "Essa mudança já foi aplicada ou fechada.");
+            return new(false, "Essa mudança já foi aplicada ou fechada.", ClosedOnGitHub: true);
         if (root.GetProperty("headRefName").GetString()?.StartsWith("pimpolho/") != true)
             return new(false, "Só aplico mudanças feitas pelo meu agente de código.");
 

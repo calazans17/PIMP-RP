@@ -140,6 +140,36 @@ public class MergerTests : IDisposable
         Assert.Contains("versão nova", outcome.Message);
     }
 
+    [Theory]
+    [InlineData("MERGED", ProjectStatus.Applied)]
+    [InlineData("CLOSED", ProjectStatus.Closed)]
+    [InlineData("OPEN", ProjectStatus.PullRequest)]
+    public async Task Pull_request_aplicado_ou_fechado_no_github_sai_do_painel(string state, string expected)
+    {
+        var (merger, gh, queue) = Create(View(Green, state: state));
+        var id = await AddReady(queue, "Toggle de alertas");
+
+        await merger.RefreshClosedAsync(CancellationToken.None);
+
+        var all = await queue.ListAsync(CancellationToken.None);
+        Assert.Equal(expected, all.Single(r => r.Id == id).Status);
+        Assert.Equal(state == "OPEN" ? 1 : 0, NoticeBoard.PendingProjects(all)["itens"]!.AsArray().Count);
+        Assert.Empty(gh.Merges);
+    }
+
+    [Fact]
+    public async Task Pedir_pra_aplicar_um_ja_fechado_acerta_o_estado()
+    {
+        var (merger, gh, queue) = Create(View(Green, state: "CLOSED"));
+        var id = await AddReady(queue, "Toggle de alertas");
+
+        var outcome = await merger.ApplyAsync("toggle", CancellationToken.None);
+
+        Assert.False(outcome.Merged);
+        Assert.Empty(gh.Merges);
+        Assert.Equal(ProjectStatus.Closed, (await queue.ListAsync(CancellationToken.None)).Single(r => r.Id == id).Status);
+    }
+
     [Fact]
     public void Checks_le_status_antigo_e_novo()
     {
