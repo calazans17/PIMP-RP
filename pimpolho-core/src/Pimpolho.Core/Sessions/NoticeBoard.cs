@@ -52,6 +52,28 @@ public sealed class NoticeBoard(string dir, SessionHub hub, ILogger<NoticeBoard>
         finally { _lock.Release(); }
     }
 
+    /// <summary>Avisos guardados (ainda não entregues), do mais antigo pro mais novo, sem apagar nada.</summary>
+    public async Task<List<Notice>> ListAsync(CancellationToken ct)
+    {
+        var result = new List<Notice>();
+        await _lock.WaitAsync(ct);
+        try
+        {
+            if (!Directory.Exists(dir)) return result;
+            foreach (var file in Directory.GetFiles(dir, "*.json").Order())
+            {
+                try
+                {
+                    var notice = JsonSerializer.Deserialize<Notice>(await File.ReadAllTextAsync(file, ct));
+                    if (notice is not null) result.Add(notice);
+                }
+                catch (JsonException) { }
+            }
+        }
+        finally { _lock.Release(); }
+        return result;
+    }
+
     public int PendingCount => Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json").Length : 0;
 
     private static async Task DeliverAsync(Notice notice, Func<string, JsonObject, Task> send)

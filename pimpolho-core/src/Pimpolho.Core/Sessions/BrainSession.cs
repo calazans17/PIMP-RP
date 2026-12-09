@@ -17,7 +17,7 @@ namespace Pimpolho.Core.Sessions;
 public sealed class BrainSession(
     WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
     ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null, Timings? timings = null,
-    MemoryStore? memory = null)
+    MemoryStore? memory = null, Func<CancellationToken, Task<JsonArray>>? pending = null)
     : IActionSink
 {
     /// <summary>30 s de voz a 16 kHz em base64 cabem com folga.</summary>
@@ -89,6 +89,14 @@ public sealed class BrainSession(
                 case "confirm":
                     if (msg.RequestId is not null && _pendingConfirms.TryRemove(msg.RequestId, out var pending))
                         pending.TrySetResult(msg.Approved == true);
+                    break;
+
+                case "pendencias" when !_authenticated:
+                    await SendAsync(OutboundMessage.Error(msg.Id, "Mande o hello com o token primeiro."), ct);
+                    break;
+
+                case "pendencias":
+                    await SendAsync(OutboundMessage.Pending(pending is null ? new JsonArray() : await pending(ct)), ct);
                     break;
 
                 case "reset":

@@ -21,6 +21,8 @@ signal transcript_received(message_id: String, text: String)
 ## Modo ouvinte: o trecho ouvido não era pro Pimpolho (sem o nome, ou barulho).
 signal transcript_ignored(message_id: String)
 signal core_error(message: String)
+## Lista do painel de alertas: itens com tipo (aviso, resultado, pr, pedido), titulo, status, texto e link.
+signal pending_received(items: Array)
 
 const CONFIG_PATH := "user://core.cfg"
 const DEFAULT_URL := "ws://127.0.0.1:5080/ws"
@@ -261,6 +263,10 @@ func send_audio_message(pcm: PackedByteArray, sample_rate: int, status: Dictiona
 func send_confirm(request_id: String, approved: bool) -> void:
 	_send({"type": "confirm", "request_id": request_id, "approved": approved})
 
+## Pede a lista de pendências (alertas, pull requests, pedidos); a resposta vem em pending_received.
+func request_pending() -> void:
+	_send({"type": "pendencias"})
+
 func reset_conversation() -> void:
 	_send({"type": "reset"})
 	var backup := load_backup()
@@ -358,6 +364,9 @@ func _handle(text: String) -> void:
 				transcript_ignored.emit(str(msg.get("reply_to", "")))
 				return
 			transcript_received.emit(str(msg.get("reply_to", "")), str(msg.get("text", "")))
+		"pendencias":
+			var items = msg.get("items", [])
+			pending_received.emit(items if items is Array else [])
 		"done":
 			turn_finished.emit(str(msg.get("reply_to", "")))
 		"error":
