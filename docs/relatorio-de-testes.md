@@ -1,4 +1,4 @@
-# Relatório de testes do Pimpolho — 07/12/2026
+# Relatório de testes do Pimpolho — 09/12/2026
 
 Como usar: baixe, preencha (marque `[x]` e escreva em **Resultado**), e me mande de
 volta (pode colar o texto no chat ou mandar prints). Onde aparecer dado de cartão ou
@@ -10,33 +10,42 @@ Legenda: ✅ funcionou · ⚠️ funcionou com problema · ❌ não funcionou ·
 
 ## 0. Pendências (o que está com você e por quê)
 
+O cérebro agora mora na VM da Azure (RC, Chile), ligada 24h. O Render e a máquina do
+Google saíram do plano.
+
 | # | Pendência | Pra quê | Status |
 |---|-----------|---------|--------|
 | P1 | Instalar o APK **uma última vez** | Depois disso tudo chega pelo botão **Atualizar** | [x] feito |
-| P5 | Token do GitHub no servidor com escrita (Contents e Pull requests: Read and write) | Auto-desenvolvimento | [x] feito — o chapéu (PR #3) foi o 1º teste real ✅ |
-| P7 | **Hoje à noite:** máquina grátis do Google (`deploy/google/LEIAME.md`) e `/core ...` no app | Servidor 24h, sem dormir e sem perder fila/memória | [ ] |
-| P8 | **Hoje à noite:** chave da voz do Google (`GOOGLE_TTS_KEY`) no Render e na máquina do Google | Voz natural e com emoção | [ ] |
-| P9 | Depois do P7: reserva automática (Google cai → Render) | Nunca ficar sem cérebro | [ ] (comigo) |
-| P2 | Depois do P7: mandar o trecho `tempos_ms` do `/health` | Ver onde ainda tem lentidão | [ ] |
-| P4 | Depois do P7: e-mail — conectar o Gmail no claude.ai e fazer `/login` no servidor | O conector do Gmail só funciona com login | [ ] |
-| P10 | Testar no aparelho: alarme/timer, tablet deitado (`/tela`), quarto nerd, chapéu (v41) | Confirmar no mundo real | [ ] |
-| P11 | Confirmar que o token do GitHub colado no chat lá atrás foi **revogado** | Segurança | [ ] |
+| P5 | Token do GitHub no servidor com escrita | Auto-desenvolvimento | [x] feito (chapéu, alertas) |
+| P7 | Servidor 24h: VM da Azure + `/core ...` no app | Sem dormir, mais rápido | [x] feito (09/12) |
+| P8 | Voz da Azure (Thalita) no `.env` da VM | Voz natural | [x] feito; falta testar com fone |
+| P12 | Apagar a chave SSH que vazou | Segurança | [x] feito |
+| P4 | **E-mail:** Gmail no claude.ai → `/login` dentro do container → tirar o token → `Pimpolho__Email=true` | Ler e resumir e-mails | [ ] **próximo** |
+| P13 | Achar o tom do robozinho (`Speech__AzurePitch` / `Speech__AzureRate` no `.env`) e me passar os números | Virar o padrão no código | [ ] |
+| P14 | Azure: desligamento automático **desativado** e alerta de orçamento (US$ 15/mês) | Não cair sem aviso | [ ] |
+| P15 | Suspender o Render | Não sobrar coisa velha ligada | [ ] |
+| P16 | Testar `/ouvir on` umas horas com a casa normal (e da cama) | Ver se a VM aguenta e se o microfone pega de longe | [ ] |
+| P17 | Lâmpada Elgin: passar pro app Smart Life e criar o projeto em iot.tuya.com (Western America) | Controle da luz | [ ] |
+| P10 | Testar no aparelho: alarme/timer, tablet deitado (`/tela`), quarto nerd | Confirmar no mundo real | [ ] |
+| P11 | Confirmar que o token do GitHub colado no chat lá atrás foi **revogado**; trocar a senha do Core do PC | Segurança | [ ] |
 | P6 | Me passar `usuario/repo` do **inventário** e do **robô Shopee** | Pro Pimpolho mexer neles | [ ] |
-| P3 | (Opcional) Core no PC de casa (`deploy/casa/LEIAME.md`) | Reserva extra | [ ] |
+| P3 | (Opcional) PC de casa como reserva: `/reserva wss://...` | Reserva se a VM cair | [ ] |
 
-Ideias pra depois (não são pendências): alarme tocando com o app fechado (notificação do
-Android, precisa APK novo), casa inteligente pelo Home Assistant, base de acessórios.
+## Lista de coisas pra fazer no Pimpolho (comigo)
 
----|-----------|---------|--------|
-| P1 | Instalar o APK **uma última vez** (build do GitHub Actions "APK" mais recente) | É o APK que traz o sistema de atualização; depois disso as mudanças chegam pelo botão **Atualizar**, sem reinstalar | [x] feito (v22 → v24) |
-| P2 | Mandar o `/health` (abrir `https://pimpolho-core.onrender.com/health` no navegador e copiar o trecho `tempos_ms`) | Ver onde está a lentidão: ouvir, cérebro ou voz | [ ] |
-| P3 | Instalar o Core no PC de casa (`deploy/casa/LEIAME.md`) | Opcional agora (o Google substitui); fica como reserva extra | [ ] |
-| P4 | E-mail: conectar o Gmail no claude.ai e fazer o `/login` no PC de casa (passo "E-mail" do LEIAME) | O conector do Gmail só funciona com login, não com o token | [ ] (depende do P3) |
-| P5 | Token do GitHub no servidor (um **novo**; o que foi colado no chat tem que ser revogado) | Pro agente de projetos e pro auto-desenvolvimento | [x] colocado no Render (confirmar que é o novo) |
-| P6 | Me passar repositório/linguagem do **inventário** e do **robô Shopee** | Pra eu ver como rodar junto no mesmo PC/servidor | [ ] |
-| P7 | **Hoje à noite:** criar a máquina grátis do Google e instalar (`deploy/google/LEIAME.md`) e mandar o `/core ...` no app | Servidor 24h sem dormir e sem perder memória | [ ] |
-| P8 | **Hoje à noite:** chave da voz do Google (`GOOGLE_TTS_KEY`, passo "Voz com emoção" do mesmo LEIAME) no Render e na máquina do Google | Voz natural e com emoção | [ ] |
-| P9 | Depois do P7: eu faço a **reserva** (app tenta o Google e, se cair, vai pro Render sozinho) | Nunca ficar sem cérebro | [ ] (comigo) |
+Na ordem combinada: primeiro o e-mail, depois a luz, depois a música.
+
+| # | O quê | Precisa de você | Status |
+|---|-------|-----------------|--------|
+| F1 | **Lâmpada Elgin (Tuya):** "apaga a luz", "luz azul", "luz em 30%", rotina "às 23h diminui a luz" | P17 + `TUYA_ACCESS_ID` / `TUYA_ACCESS_SECRET` no `.env` da VM | [ ] |
+| F2 | **Spotify (Premium):** "toca Racionais no PC", pausar, pular, volume, escolher onde toca | Criar app em developer.spotify.com (te guio) | [ ] |
+| F3 | Tom de robozinho como padrão | P13 | [ ] |
+| F4 | Plano B do ouvido: reconhecimento de voz da Azure (cota grátis) se a VM ficar lenta | Resultado do P16 | [ ] |
+| F5 | Resumo da manhã ("Jarvis"): clima, agenda, e-mails, notícias | P4 | [ ] |
+| F6 | Tablet na estante: Android com 4 GB, caixinha de conferência USB se o microfone não pegar da cama | Comprar | [ ] |
+
+Ideias pra depois: alarme tocando com o app fechado (notificação do Android, precisa APK
+novo), base de acessórios.
 
 ---
 
