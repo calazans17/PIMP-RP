@@ -32,7 +32,7 @@ const TARGET_RATE := 16000
 const CONFIG_PATH := "user://ouvinte.cfg"
 const CHUNK_SECONDS := 0.02
 const START_CHUNKS := 3        # ~60 ms acima do limiar pra contar como fala
-const END_SILENCE := 0.8       # segundos de silêncio = parou de falar
+const END_SILENCE := 1.2       # segundos de silêncio = parou de falar (0.8 cortava a frase no meio)
 const PRE_ROLL := 0.35         # guarda um pouquinho de antes (não corta o "Pim")
 const MIN_SPEECH := 0.4        # trecho mais curto que isso é barulho
 const MAX_SPEECH := 15.0

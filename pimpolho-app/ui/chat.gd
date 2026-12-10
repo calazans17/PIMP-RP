@@ -44,7 +44,7 @@ const MAX_TALK_SECONDS := 30.0
 ## Depois de ele responder, quanto tempo dá pra seguir falando sem dizer "Pimpolho".
 const CONVERSATION_SECONDS := 20.0
 ## Espera depois que ele termina de falar antes de voltar a ouvir (eco da sala).
-const ECHO_COOLDOWN := 0.6
+const ECHO_COOLDOWN := 1.0
 ## Duas palmas dentro disso = chamou ele.
 const CLAP_WINDOW := 0.8
 ## Quanto esperar o Core acordar com uma mensagem na fila.
