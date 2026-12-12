@@ -143,8 +143,13 @@ public sealed class BrainSession(
         var text = samples.Length < AudioConvert.WhisperRate / 4 ? "" : await stt.TranscribeAsync(samples, ct);
         timings?.Record("ouvir", listening.ElapsedMilliseconds);
         // Modo ouvinte: fala que não era pra ele (sem o nome) ou barulho é ignorada em silêncio.
-        if (msg.Escuta is "palavra" or "conversa"
-            && (WakeWord.IsNoise(text) || (msg.Escuta == "palavra" && !WakeWord.Contains(text))))
+        var ignore = msg.Escuta is "palavra" or "conversa"
+            && (WakeWord.IsNoise(text) || (msg.Escuta == "palavra" && !WakeWord.Contains(text)));
+        // O que ele entendeu fica no log da VM (só lá): é o jeito de saber por que não acordou.
+        logger.LogInformation("Ouvi ({Mode}, {Seconds:0.0} s, pico {Peak:0.00}): \"{Text}\"{Ignored}",
+            msg.Escuta ?? "botão", samples.Length / (double)AudioConvert.WhisperRate, Peak(samples), text,
+            ignore ? " -> ignorado" : "");
+        if (ignore)
         {
             await SendAsync(OutboundMessage.Transcript(msg.Id, text, ignored: true), ct);
             await SendAsync(OutboundMessage.Done(msg.Id), ct);
@@ -169,6 +174,13 @@ public sealed class BrainSession(
         }
         await SendAsync(OutboundMessage.Done(msg.Id), ct);
     }, ct);
+
+    private static float Peak(float[] samples)
+    {
+        var peak = 0f;
+        foreach (var x in samples) peak = Math.Max(peak, Math.Abs(x));
+        return peak;
+    }
 
     private async Task RunExclusiveAsync(InboundMessage msg, Func<Task> work, CancellationToken ct)
     {
