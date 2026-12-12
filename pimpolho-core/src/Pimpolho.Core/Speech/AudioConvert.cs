@@ -37,4 +37,28 @@ public static class AudioConvert
         }
         return output;
     }
+
+    /// <summary>Volta pro PCM 16 bits (o que a Azure recebe no WAV).</summary>
+    public static byte[] ToPcm16(float[] samples)
+    {
+        var pcm = new byte[samples.Length * 2];
+        for (var i = 0; i < samples.Length; i++)
+            BitConverter.TryWriteBytes(pcm.AsSpan(i * 2), (short)(Math.Clamp(samples[i], -1f, 1f) * 32767f));
+        return pcm;
+    }
+
+    /// <summary>
+    /// Voz de longe chega baixinha: sobe o volume até o pico ficar em ~90% (no máximo 8x,
+    /// pra não transformar chiado em "fala"). Áudio que já está alto fica como está.
+    /// </summary>
+    public static float[] Normalize(float[] samples, float target = 0.9f, float maxGain = 8f)
+    {
+        var peak = 0f;
+        foreach (var s in samples) peak = Math.Max(peak, Math.Abs(s));
+        if (peak <= 0.0005f || peak >= target) return samples;
+        var gain = Math.Min(target / peak, maxGain);
+        var output = new float[samples.Length];
+        for (var i = 0; i < samples.Length; i++) output[i] = samples[i] * gain;
+        return output;
+    }
 }

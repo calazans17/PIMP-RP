@@ -49,10 +49,15 @@ if (routineStore is not null)
 
 var speechOptions = builder.Configuration.GetSection("Speech").Get<SpeechOptions>() ?? new SpeechOptions();
 builder.Services.AddSingleton(speechOptions);
-builder.Services.AddSingleton<ISpeechToText>(sp => new WhisperSpeechToText(
+builder.Services.AddSingleton(sp => new WhisperSpeechToText(
     speechOptions,
     string.IsNullOrWhiteSpace(speechOptions.ModelDir) ? Path.Combine(options.DataDir, "modelos") : speechOptions.ModelDir,
     sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
+// Ouvido: a Azure (se tiver a chave), com o Whisper da VM de reserva.
+builder.Services.AddSingleton<ISpeechToText>(sp => new FallbackSpeechToText(
+    new AzureSpeechToText(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<AzureSpeechToText>>()),
+    sp.GetRequiredService<WhisperSpeechToText>(),
+    sp.GetRequiredService<ILogger<FallbackSpeechToText>>()));
 builder.Services.AddHostedService<SpeechWarmup>();
 // Voz: a da Azure (Thalita) ou a do Google se tiver a chave; a local (Piper/Kokoro) fica de reserva.
 if (string.IsNullOrWhiteSpace(speechOptions.GoogleKey))
@@ -104,7 +109,8 @@ if (args.Contains("--testar-ouvido"))
 {
     // Fala frases com a voz do Pimpolho e passa pelo Whisper: mede o modo rápido contra o normal.
     var voz = app.Services.GetRequiredService<ITextToSpeech>();
-    if (app.Services.GetRequiredService<ISpeechToText>() is not WhisperSpeechToText ouvido || !voz.Ready)
+    var ouvido = app.Services.GetRequiredService<WhisperSpeechToText>();
+    if (!voz.Ready)
     {
         Console.WriteLine("sem voz ou sem Whisper");
         return 1;

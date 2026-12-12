@@ -13,6 +13,12 @@ public sealed class SpeechOptions
 
     public string Language { get; set; } = "pt";
 
+    /// <summary>
+    /// Ouvir com a Azure (com AZURE_SPEECH_KEY): entende bem melhor voz de longe. O Whisper
+    /// fica de reserva. Speech__AzureEscuta=false volta a ouvir só com o Whisper.
+    /// </summary>
+    public bool AzureEscuta { get; set; } = true;
+
     /// <summary>Onde o modelo fica salvo (baixado uma vez). Vazio = {DataDir}/modelos.</summary>
     public string ModelDir { get; set; } = "";
 

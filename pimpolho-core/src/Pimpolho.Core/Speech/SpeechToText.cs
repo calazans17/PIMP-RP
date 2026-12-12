@@ -131,5 +131,7 @@ public sealed class WhisperSpeechToText(SpeechOptions options, string modelDir, 
 public sealed class SpeechWarmup(ISpeechToText stt) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        stt is WhisperSpeechToText whisper ? whisper.InitializeAsync(stoppingToken) : Task.CompletedTask;
+        (stt is FallbackSpeechToText fallback ? fallback.Backup : stt) is WhisperSpeechToText whisper
+            ? whisper.InitializeAsync(stoppingToken)
+            : Task.CompletedTask;
 }
