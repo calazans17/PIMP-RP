@@ -787,6 +787,16 @@ func _test_listener() -> void:
 	var seconds: float = got[0].size() / 2.0 / 16000.0 if got.size() == 1 else 0.0
 	_check("ouvinte: trecho tem a fala inteira (+ um pouco de antes e o silêncio)", seconds > 1.5 and seconds < 2.6)
 
+	var longe := PimpolhoListener.new()
+	add_child(longe)
+	var got_far := []
+	longe.utterance.connect(func(pcm): got_far.append(pcm))
+	longe.feed(_tone(0.5, 0.001), 16000.0)
+	longe.feed(_tone(0.8, 0.016), 16000.0)  # voz baixinha, de longe (RMS ~0,011)
+	longe.feed(_tone(PimpolhoListener.END_SILENCE + 0.3, 0.001), 16000.0)
+	_check("ouvinte: pega voz baixinha de longe", got_far.size() == 1)
+	longe.queue_free()
+
 	var claps := [0]
 	listener.clap.connect(func(): claps[0] += 1)
 	listener.feed(_tone(0.1, 0.4), 16000.0)  # estalo

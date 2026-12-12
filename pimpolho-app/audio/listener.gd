@@ -36,7 +36,11 @@ const END_SILENCE := 1.2       # segundos de silêncio = parou de falar (0.8 cor
 const PRE_ROLL := 0.35         # guarda um pouquinho de antes (não corta o "Pim")
 const MIN_SPEECH := 0.4        # trecho mais curto que isso é barulho
 const MAX_SPEECH := 15.0
-const MIN_THRESHOLD := 0.012
+## Voz de longe (da cama, do outro lado do quarto) chega com RMS ~0,008-0,01: com 0,012
+## ela nem virava "fala". O barulho que passar a mais morre no Core (sem "Pimpolho", ignora).
+const MIN_THRESHOLD := 0.007
+## Fala = RMS acima do piso de ruído x isto.
+const NOISE_FACTOR := 2.5
 ## Interromper: mais alto que o eco dele x BARGE_FACTOR (e que BARGE_MIN) por BARGE_CHUNKS seguidos.
 const BARGE_FACTOR := 3.0
 const BARGE_MIN := 0.06
@@ -160,7 +164,7 @@ func _on_chunk(chunk: PackedFloat32Array) -> void:
 		sum += s * s
 		peak = maxf(peak, absf(s))
 	var rms := sqrt(sum / max(chunk.size(), 1))
-	var threshold := maxf(MIN_THRESHOLD, _noise_floor * 3.0)
+	var threshold := maxf(MIN_THRESHOLD, _noise_floor * NOISE_FACTOR)
 	var seconds := chunk.size() / _mix_rate
 	if paused:
 		_watch_barge_in(chunk, rms)
