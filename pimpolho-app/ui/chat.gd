@@ -102,6 +102,10 @@ var _top_inset := 0.0
 const TOP_MARGIN := 14.0
 ## Trechos do modo ouvinte esperando o Core transcrever (o ouvido segue aberto enquanto isso).
 var _listen_ids: Array[String] = []
+## Escuta em tempo real: id da fala que está indo em pedaços pro Core agora ("" = nenhuma).
+var _stream_id := ""
+## O modo da fala em pedaços (decidido quando ela começa).
+var _stream_escuta := ""
 var _last_clap := -10.0
 var _last_tap_ms := -1000
 var _clap_id := 0
@@ -136,7 +140,8 @@ func setup() -> void:
 	brain_client.turn_finished.connect(brain_actions.end_turn)
 	brain_client.core_error.connect(func(message): show_speech("(%s)" % message, 3.0))
 	brain_client.transcript_received.connect(_on_transcript)
-	brain_client.transcript_ignored.connect(func(id): _listen_ids.erase(id))
+	brain_client.transcript_ignored.connect(_on_transcript_ignored)
+	brain_client.transcript_partial.connect(_on_transcript_partial)
 	brain_client.turn_finished.connect(_on_turn_finished)
 	brain_actions.app_command.connect(run_app_command)
 	alarm_clock = PimpolhoAlarmClock.new()
@@ -152,6 +157,9 @@ func setup() -> void:
 	listener.name = "Listener"
 	add_child(listener)
 	listener.utterance.connect(_on_utterance)
+	listener.speaking_changed.connect(_on_listener_speaking)
+	listener.speech_chunk.connect(_on_speech_chunk)
+	listener.discarded.connect(_on_speech_discarded)
 	listener.enabled_changed.connect(func(_on): _update_listen_button())
 	listener.speaking_changed.connect(func(_on): _update_listen_button())
 	listener.barged_in.connect(_on_barged_in)
@@ -321,12 +329,12 @@ func _back_to_idle_if_listening() -> void:
 		state_machine.change_state(PimpolhoState.State.IDLE)
 
 ## "Você: ..." — o que o Core entendeu da sua fala.
-func show_heard(text: String) -> void:
+func show_heard(text: String, seconds := 5.0) -> void:
 	_heard_label.text = "Você: %s" % (text if text != "" else "(não entendi)")
 	_heard_pill.visible = true
 	_heard_id += 1
 	var my_id := _heard_id
-	get_tree().create_timer(5.0).timeout.connect(func():
+	get_tree().create_timer(seconds).timeout.connect(func():
 		if my_id == _heard_id:
 			_heard_pill.visible = false
 	)
@@ -411,7 +419,41 @@ func _update_listener() -> void:
 	listener.paused = (busy or now - _quiet_since < ECHO_COOLDOWN) and not listener.barged
 	listener.barge_in = voice != null and voice.is_playing_audio() and not listener.barged
 
+## Começou a falar: com um Core que aceita, a fala já vai indo em pedaços (legenda ao vivo).
+func _on_listener_speaking(on: bool) -> void:
+	if not on or _stream_id != "":
+		return
+	_stream_escuta = "conversa" if in_conversation() else "palavra"
+	_stream_id = brain_client.start_audio_stream(_stream_escuta)
+
+func _on_speech_chunk(pcm: PackedByteArray) -> void:
+	if _stream_id != "":
+		brain_client.send_audio_chunk(_stream_id, pcm)
+
+## Era barulho curto (ou ele começou a falar): o Core joga fora o que recebeu.
+func _on_speech_discarded() -> void:
+	brain_client.cancel_audio_stream(_stream_id)
+	_stream_id = ""
+
+## O texto vai aparecendo enquanto a pessoa fala.
+func _on_transcript_partial(id: String, text: String) -> void:
+	if text.strip_edges() != "" and (id == _stream_id or id in _listen_ids):
+		show_heard(text + "…")
+
+## Não era pro Pimpolho: mostra rapidinho o que ele entendeu (ajuda a ver por que não acordou).
+func _on_transcript_ignored(id: String, text: String) -> void:
+	_listen_ids.erase(id)
+	if text.strip_edges() != "" and listener != null and listener.enabled:
+		show_heard("%s  (sem \"Pimpolho\", não é comigo)" % text, 2.5)
+
 func _on_utterance(pcm: PackedByteArray) -> void:
+	var stream_id := _stream_id
+	_stream_id = ""
+	if stream_id != "" and brain_client.is_connected_to_core():
+		# A fala já foi em pedaços: só avisa que acabou (a transcrição sai quase na hora).
+		brain_client.finish_audio_stream(stream_id, _status(), _stream_escuta)
+		_listen_ids.append(stream_id)
+		return
 	if not brain_client.is_connected_to_core():
 		brain_client.wake()
 		return

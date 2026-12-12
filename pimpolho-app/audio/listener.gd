@@ -26,6 +26,12 @@ signal enabled_changed(on: bool)
 signal barged_in
 ## Palma, estalo ou batida: alto e curtinho.
 signal clap
+## Escuta em tempo real: pedaços da fala (PCM 16 bits mono 16 kHz) enquanto a pessoa fala,
+## desde o começo do trecho. O `utterance` no fim continua vindo com o trecho inteiro.
+signal speech_chunk(pcm: PackedByteArray)
+## O trecho acabou sem virar fala (curto demais, palma, ou ele começou a falar): quem
+## estava mandando os pedaços descarta.
+signal discarded
 
 const BUS := "Escuta"
 const TARGET_RATE := 16000
@@ -60,6 +66,8 @@ var barged := false
 var paused := false:
 	set(value):
 		if value and not paused:
+			if _speaking:
+				discarded.emit()
 			_reset()
 		paused = value
 
@@ -70,6 +78,10 @@ var _noise_floor := 0.004
 var _chunk := PackedFloat32Array()
 var _pre_roll := PackedFloat32Array()
 var _segment := PackedFloat32Array()
+## Quanto do _segment já saiu em speech_chunk.
+var _streamed := 0
+## Junta ~100 ms antes de soltar um pedaço (não manda 50 mensagens por segundo).
+const STREAM_SECONDS := 0.1
 var _speaking := false
 var _loud_chunks := 0
 var _silence := 0.0
@@ -183,7 +195,9 @@ func _on_chunk(chunk: PackedFloat32Array) -> void:
 				_segment = _pre_roll.duplicate()
 				_silence = 0.0
 				_voiced = _loud_chunks * seconds
+				_streamed = 0
 				speaking_changed.emit(true)
+				_flush_stream(true)
 		else:
 			_loud_chunks = 0
 			# Piso de ruído só aprende com o "silêncio" (devagar, pra não seguir um grito).
@@ -191,6 +205,7 @@ func _on_chunk(chunk: PackedFloat32Array) -> void:
 		return
 
 	_segment.append_array(chunk)
+	_flush_stream(false)
 	if rms > threshold * 0.7:
 		_silence = 0.0
 		_voiced += seconds
@@ -200,13 +215,18 @@ func _on_chunk(chunk: PackedFloat32Array) -> void:
 	if _silence >= END_SILENCE or total >= MAX_SPEECH:
 		var voiced := _voiced
 		var samples := _segment
+		var tail := _segment.slice(_streamed)
 		var loudest := _peak
 		_reset()
 		speaking_changed.emit(false)
 		if voiced >= MIN_SPEECH:
+			if not tail.is_empty():
+				speech_chunk.emit(to_pcm16_16k(tail, _mix_rate))
 			utterance.emit(to_pcm16_16k(samples, _mix_rate))
-		elif loudest >= CLAP_PEAK and voiced <= CLAP_MAX:
-			clap.emit()
+		else:
+			discarded.emit()
+			if loudest >= CLAP_PEAK and voiced <= CLAP_MAX:
+				clap.emit()
 
 ## Ele está falando: o que o microfone pega é quase tudo eco da voz dele. Aprende esse
 ## nível e, se vier algo bem mais alto por ~200 ms, é gente falando por cima.
@@ -228,10 +248,12 @@ func _watch_barge_in(chunk: PackedFloat32Array, rms: float) -> void:
 			paused = false
 			_speaking = true
 			_segment = _pre_roll.duplicate()
+			_streamed = 0
 			_silence = 0.0
 			_voiced = BARGE_CHUNKS * chunk.size() / _mix_rate
 			barged_in.emit()
 			speaking_changed.emit(true)
+			_flush_stream(true)
 	else:
 		_barge_chunks = 0
 		# Eco sobe rápido e desce devagar (pega os picos da voz dele, não só a média).
@@ -240,6 +262,7 @@ func _watch_barge_in(chunk: PackedFloat32Array, rms: float) -> void:
 func _reset() -> void:
 	var was_speaking := _speaking
 	_speaking = false
+	_streamed = 0
 	_loud_chunks = 0
 	_silence = 0.0
 	_voiced = 0.0
@@ -255,6 +278,14 @@ func _reset() -> void:
 		_capture.clear_buffer()
 	if was_speaking:
 		speaking_changed.emit(false)
+
+## Solta o que ainda não saiu do trecho (a cada ~100 ms, ou tudo se `all`).
+func _flush_stream(all: bool) -> void:
+	var pending := _segment.size() - _streamed
+	if pending <= 0 or (not all and pending < int(STREAM_SECONDS * _mix_rate)):
+		return
+	speech_chunk.emit(to_pcm16_16k(_segment.slice(_streamed), _mix_rate))
+	_streamed = _segment.size()
 
 static func to_pcm16_16k(samples: PackedFloat32Array, mix_rate: float) -> PackedByteArray:
 	var out := PackedByteArray()

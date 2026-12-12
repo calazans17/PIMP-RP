@@ -820,10 +820,36 @@ func _test_listener() -> void:
 	_check("interromper: o que a pessoa falou vira um trecho normal", talk_got.size() == 1 and not talker.barged)
 	talker.queue_free()
 
+	var dropped := [0]
+	listener.discarded.connect(func(): dropped[0] += 1)
 	listener.feed(_tone(0.3, 0.3), 16000.0)
 	listener.paused = true  # ele começou a falar: descarta o que estava ouvindo
 	_check("ouvinte: pausado limpa o que estava ouvindo", not listener.is_speaking())
+	_check("ouvinte: pausado no meio avisa que descartou (a fala em pedaços é cancelada)", dropped[0] == 1)
 	listener.queue_free()
+
+	# Escuta em tempo real: os pedaços saem enquanto fala e somam o trecho inteiro.
+	var streamer := PimpolhoListener.new()
+	add_child(streamer)
+	var pieces := []
+	var whole := []
+	var gone := [0]
+	streamer.speech_chunk.connect(func(pcm): pieces.append(pcm))
+	streamer.utterance.connect(func(pcm): whole.append(pcm))
+	streamer.discarded.connect(func(): gone[0] += 1)
+	streamer.feed(_tone(0.5, 0.001), 16000.0)
+	streamer.feed(_tone(0.8, 0.3), 16000.0)
+	_check("tempo real: pedaços saem enquanto ainda está falando", pieces.size() >= 5 and whole.is_empty())
+	streamer.feed(_tone(PimpolhoListener.END_SILENCE + 0.3, 0.001), 16000.0)
+	var sent := 0
+	for p in pieces:
+		sent += p.size()
+	_check("tempo real: os pedaços somam o trecho inteiro", whole.size() == 1 and sent == whole[0].size())
+	streamer.feed(_tone(0.5, 0.001), 16000.0)
+	streamer.feed(_tone(0.1, 0.3), 16000.0)  # barulho curtinho
+	streamer.feed(_tone(PimpolhoListener.END_SILENCE + 0.3, 0.001), 16000.0)
+	_check("tempo real: barulho curto avisa que descartou", gone[0] == 1 and whole.size() == 1)
+	streamer.queue_free()
 
 	var client: PimpolhoBrainClient = room.brain_client
 	var actions: PimpolhoBrainActions = room.brain_actions
@@ -842,6 +868,17 @@ func _test_listener() -> void:
 	_check("ouvinte: depois da resposta abre a janela de conversa", chat.in_conversation() and not actions.is_waiting())
 	chat.listener.enabled = false
 	_check("ouvinte: status leva o modo ouvinte", chat._status().has("ouvinte"))
+	_core({"type": "welcome", "brain": "assinatura", "stt": "pronto", "recursos": ["audio_stream"]})
+	_check("tempo real: welcome do Core diz que aceita pedaços", "audio_stream" in client.features)
+	chat._stream_id = "s90"
+	_core({"type": "transcript_parcial", "reply_to": "s90", "text": "Pimpolho que horas"})
+	_check("tempo real: legenda aparece enquanto fala", "Pimpolho que horas…" in chat.heard_text())
+	chat._on_speech_discarded()
+	_check("tempo real: barulho descartado fecha a fala em pedaços", chat._stream_id == "")
+	chat.listener.enabled = true
+	_core({"type": "transcript", "reply_to": "s91", "text": "vou na padaria", "ignorado": true})
+	_check("tempo real: mostra o que ouviu quando não era com ele", "padaria" in chat.heard_text() and "comigo" in chat.heard_text())
+	chat.listener.enabled = false
 	chat._on_clap()
 	chat._on_clap()
 	_check("duas palmas: ele atende (pulinho + 'me chamou?')", "chamou" in chat.bubble_text() and chat.in_conversation())

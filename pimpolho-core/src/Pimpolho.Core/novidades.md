@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 12/12/2026 — Escuto em tempo real: enquanto você fala, o que eu tô entendendo aparece na tela, e quando você termina eu já entendi tudo (respondo mais rápido). Agora a Azure já sabe que meu nome é "Pimpolho", então eu acordo bem mais fácil. E se eu ouvir algo que não era comigo, mostro rapidinho o que entendi.
+
 - 12/12/2026 — Tô ouvindo bem melhor: agora quem entende o que você fala é o ouvido da Azure (o mesmo da voz da Thalita), que pega voz baixa e de longe. Também aumento o volume de quem fala longe antes de tentar entender, e no modo ouvinte percebo voz mais baixinha. Se a Azure falhar, eu volto pro meu ouvido de antes.
 
 - 09/12/2026 — Aprendi a dar risadinha! Quando algo é engraçado eu solto um "hihihi" de robozinho em vez de ler "ha ha". E minha fala ficou mais solta: pausa mais curta na vírgula e sem buraco entre uma frase e outra.

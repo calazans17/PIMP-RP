@@ -19,7 +19,9 @@ signal confirm_requested(request_id: String, title: String, summary: String)
 signal turn_finished(message_id: String)
 signal transcript_received(message_id: String, text: String)
 ## Modo ouvinte: o trecho ouvido não era pro Pimpolho (sem o nome, ou barulho).
-signal transcript_ignored(message_id: String)
+signal transcript_ignored(message_id: String, text: String)
+## Escuta em tempo real: o que o Core entendeu até agora (vai sendo trocado).
+signal transcript_partial(message_id: String, text: String)
 signal core_error(message: String)
 
 const CONFIG_PATH := "user://core.cfg"
@@ -258,6 +260,36 @@ func send_audio_message(pcm: PackedByteArray, sample_rate: int, status: Dictiona
 	}.merged({"escuta": escuta} if escuta != "" else {}))
 	return id
 
+## O que o Core conectado sabe fazer a mais (vem no "welcome"; Core antigo manda nada).
+var features: Array = []
+
+## Escuta em tempo real: o Core recebe a fala em pedaços e devolve o texto parcial.
+func can_stream_audio() -> bool:
+	return is_connected_to_core() and "audio_stream" in features
+
+## Começa a mandar uma fala em pedaços. Devolve o id ("" se não der).
+func start_audio_stream(escuta := "") -> String:
+	if not can_stream_audio():
+		return ""
+	_last_activity = _clock
+	_next_id += 1
+	var id := "s%d" % _next_id
+	_send({"type": "audio_stream", "id": id, "fase": "inicio"}.merged({"escuta": escuta} if escuta != "" else {}))
+	return id
+
+func send_audio_chunk(id: String, pcm: PackedByteArray) -> void:
+	if id != "" and not pcm.is_empty():
+		_send({"type": "audio_stream", "id": id, "fase": "pedaco", "audio": Marshalls.raw_to_base64(pcm)})
+
+## A pessoa parou de falar: o Core fecha a transcrição e responde como num audio_message.
+func finish_audio_stream(id: String, status: Dictionary, escuta := "") -> void:
+	_last_activity = _clock
+	_send({"type": "audio_stream", "id": id, "fase": "fim", "status": status}.merged({"escuta": escuta} if escuta != "" else {}))
+
+func cancel_audio_stream(id: String) -> void:
+	if id != "":
+		_send({"type": "audio_stream", "id": id, "fase": "cancelar"})
+
 func send_confirm(request_id: String, approved: bool) -> void:
 	_send({"type": "confirm", "request_id": request_id, "approved": approved})
 
@@ -343,6 +375,8 @@ func _handle(text: String) -> void:
 		"welcome":
 			brain_name = str(msg.get("brain", ""))
 			stt_status = str(msg.get("stt", ""))
+			var recursos = msg.get("recursos", [])
+			features = recursos if recursos is Array else []
 			print("🧠 Core conectado (cérebro: %s, versão %s)." % [brain_name, msg.get("version", "?")])
 			connection_changed.emit(true, brain_name)
 		"action":
@@ -355,9 +389,11 @@ func _handle(text: String) -> void:
 			confirm_requested.emit(str(msg.get("request_id", "")), str(msg.get("title", "")), str(msg.get("summary", "")))
 		"transcript":
 			if msg.get("ignorado", false):
-				transcript_ignored.emit(str(msg.get("reply_to", "")))
+				transcript_ignored.emit(str(msg.get("reply_to", "")), str(msg.get("text", "")))
 				return
 			transcript_received.emit(str(msg.get("reply_to", "")), str(msg.get("text", "")))
+		"transcript_parcial":
+			transcript_partial.emit(str(msg.get("reply_to", "")), str(msg.get("text", "")))
 		"done":
 			turn_finished.emit(str(msg.get("reply_to", "")))
 		"error":
