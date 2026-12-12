@@ -57,6 +57,8 @@ public sealed record InboundMessage
     public string? Escuta { get; init; }
     /// <summary>hello: a cópia da memória que o app guardou (ver MemoryStore.Backup).</summary>
     public System.Text.Json.Nodes.JsonObject? Backup { get; init; }
+    /// <summary>audio_stream: "inicio", "pedaco", "fim" ou "cancelar".</summary>
+    public string? Fase { get; init; }
 }
 
 /// <summary>Mensagens Core -> Godot.</summary>
@@ -76,9 +78,15 @@ public sealed record OutboundMessage
     public string? Text { get; init; }
     /// <summary>transcript do modo ouvinte que não era pro Pimpolho (sem o nome, ou barulho).</summary>
     public bool? Ignorado { get; init; }
+    /// <summary>welcome: o que este Core sabe fazer além do básico (ex: "audio_stream").</summary>
+    public string[]? Recursos { get; init; }
 
-    public static OutboundMessage Welcome(string brain, string stt) =>
-        new() { Type = "welcome", Brain = brain, Version = CoreInfo.Version, Stt = stt };
+    public static OutboundMessage Welcome(string brain, string stt, string[]? features = null) =>
+        new() { Type = "welcome", Brain = brain, Version = CoreInfo.Version, Stt = stt, Recursos = features };
+
+    /// <summary>Escuta em tempo real: o texto até agora (vai sendo trocado até o transcript final).</summary>
+    public static OutboundMessage PartialTranscript(string? replyTo, string text) =>
+        new() { Type = "transcript_parcial", ReplyTo = replyTo, Text = text };
 
     public static OutboundMessage Transcript(string? replyTo, string text, bool ignored = false) =>
         new() { Type = "transcript", ReplyTo = replyTo, Text = text, Ignorado = ignored ? true : null };

@@ -53,6 +53,8 @@ builder.Services.AddSingleton(sp => new WhisperSpeechToText(
     speechOptions,
     string.IsNullOrWhiteSpace(speechOptions.ModelDir) ? Path.Combine(options.DataDir, "modelos") : speechOptions.ModelDir,
     sp.GetRequiredService<ILogger<WhisperSpeechToText>>()));
+builder.Services.AddSingleton<IStreamingSpeechToText>(sp => new AzureStreamingSpeechToText(
+    speechOptions, sp.GetRequiredService<ILogger<AzureStreamingSpeechToText>>()));
 // Ouvido: a Azure (se tiver a chave), com o Whisper da VM de reserva.
 builder.Services.AddSingleton<ISpeechToText>(sp => new FallbackSpeechToText(
     new AzureSpeechToText(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<AzureSpeechToText>>()),
@@ -172,7 +174,8 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
     }
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
     var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech, tts, timings,
-        context.RequestServices.GetRequiredService<MemoryStore>());
+        context.RequestServices.GetRequiredService<MemoryStore>(),
+        context.RequestServices.GetRequiredService<IStreamingSpeechToText>());
     var id = hub.Add(session);
     try
     {

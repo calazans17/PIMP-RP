@@ -30,7 +30,9 @@ COPY --from=claude /usr/local /usr/local
 COPY --from=piper /opt/piper /opt/piper
 # libgomp1: o Whisper (voz) precisa dela; sem isso dá "Failed to load native whisper library".
 # git + gh: o agente de projetos clona, faz push e abre pull request (com GH_TOKEN).
+# libasound2 + libuuid1 + libssl3: a escuta em tempo real da Azure (Speech SDK) carrega essas.
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 git gh ca-certificates \
+        libasound2 libuuid1 libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && claude --version && gh --version \
     && echo "Oi, eu sou o Pimpolho." | /opt/piper/piper --model /opt/piper/voz.onnx --output_file /tmp/voz.wav \

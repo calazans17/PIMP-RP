@@ -17,9 +17,12 @@ namespace Pimpolho.Core.Sessions;
 public sealed class BrainSession(
     WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
     ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null, Timings? timings = null,
-    MemoryStore? memory = null)
+    MemoryStore? memory = null, IStreamingSpeechToText? streaming = null)
     : IActionSink
 {
+    /// <summary>Falas chegando em pedaços (audio_stream), pelo id da fala.</summary>
+    private readonly ConcurrentDictionary<string, AudioStream> _streams = new();
+
     /// <summary>30 s de voz a 16 kHz em base64 cabem com folga.</summary>
     public const int MaxMessageBytes = 4 * 1024 * 1024;
 
@@ -31,7 +34,9 @@ public sealed class BrainSession(
 
     public async Task RunAsync(CancellationToken ct)
     {
-        await SendAsync(OutboundMessage.Welcome(brain.Name, stt?.Status ?? "desligado"), ct);
+        // audio_stream funciona mesmo sem a Azure (junta os pedaços e transcreve no fim).
+        await SendAsync(OutboundMessage.Welcome(brain.Name, stt?.Status ?? "desligado",
+            stt is not null ? ["audio_stream"] : null), ct);
         var running = new List<Task>();
 
         while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -67,7 +72,7 @@ public sealed class BrainSession(
                             memory.Facts.Count, memory.Recent.Count);
                     break;
 
-                case "user_message" or "audio_message" when !_authenticated:
+                case "user_message" or "audio_message" or "audio_stream" when !_authenticated:
                     await SendAsync(OutboundMessage.Error(msg.Id, "Mande o hello com o token primeiro."), ct);
                     break;
 
@@ -86,6 +91,15 @@ public sealed class BrainSession(
                     running.Add(RunAudioTurnAsync(msg, ct));
                     break;
 
+                case "audio_stream":
+                    var finished = HandleStream(msg, ct);
+                    if (finished is not null)
+                    {
+                        running.RemoveAll(t => t.IsCompleted);
+                        running.Add(finished);
+                    }
+                    break;
+
                 case "confirm":
                     if (msg.RequestId is not null && _pendingConfirms.TryRemove(msg.RequestId, out var pending))
                         pending.TrySetResult(msg.Approved == true);
@@ -102,6 +116,7 @@ public sealed class BrainSession(
         }
 
         foreach (var pending in _pendingConfirms.Values) pending.TrySetResult(false);
+        foreach (var stream in _streams.Values) stream.Dispose();
         try { await Task.WhenAll(running); } catch (Exception) { /* conexão caiu no meio do turno */ }
     }
 
@@ -142,6 +157,112 @@ public sealed class BrainSession(
         var listening = System.Diagnostics.Stopwatch.StartNew();
         var text = samples.Length < AudioConvert.WhisperRate / 4 ? "" : await stt.TranscribeAsync(samples, ct);
         timings?.Record("ouvir", listening.ElapsedMilliseconds);
+        await HandleHeardAsync(msg, text, samples, ct);
+    }, ct);
+
+    /// <summary>
+    /// audio_stream: "inicio" abre o reconhecimento em tempo real (texto parcial vai pro app
+    /// mostrar na tela), "pedaco" alimenta, "fim" fecha e segue como uma fala normal,
+    /// "cancelar" (era barulho curto) descarta. Devolve o turno quando a fala termina.
+    /// </summary>
+    private Task? HandleStream(InboundMessage msg, CancellationToken ct)
+    {
+        var id = msg.Id ?? "";
+        switch (msg.Fase)
+        {
+            case "inicio":
+                if (_streams.TryRemove(id, out var old)) old.Dispose();
+                var stream = new AudioStream(msg.Escuta);
+                if (streaming is { Ready: true })
+                {
+                    try
+                    {
+                        stream.Recognition = streaming.Start(text =>
+                            _ = SafeSendAsync(OutboundMessage.PartialTranscript(id, text)));
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning("Escuta em tempo real não abriu ({Error}); transcrevo no fim", ex.Message);
+                    }
+                }
+                _streams[id] = stream;
+                return null;
+
+            case "pedaco":
+                if (!_streams.TryGetValue(id, out var current)) return null;
+                byte[] pcm;
+                try { pcm = Convert.FromBase64String(msg.Audio ?? ""); }
+                catch (FormatException) { return null; }
+                var max = (speech?.MaxSeconds ?? 30) * AudioConvert.WhisperRate * 2;
+                if (current.Buffer.Length + pcm.Length > max) return null;  // passou do limite: o resto não entra
+                current.Buffer.Write(pcm);
+                try { current.Recognition?.Push(pcm); }
+                catch (Exception ex)
+                {
+                    logger.LogWarning("Escuta em tempo real falhou no meio ({Error}); transcrevo no fim", ex.Message);
+                    current.Recognition?.Dispose();
+                    current.Recognition = null;
+                }
+                return null;
+
+            case "fim":
+                if (!_streams.TryRemove(id, out var done)) return null;
+                return RunStreamTurnAsync(msg with { Escuta = msg.Escuta ?? done.Escuta }, done, ct);
+
+            case "cancelar":
+                if (_streams.TryRemove(id, out var cancelled)) cancelled.Dispose();
+                return null;
+
+            default:
+                return null;
+        }
+    }
+
+    private Task RunStreamTurnAsync(InboundMessage msg, AudioStream stream, CancellationToken ct) => RunExclusiveAsync(msg, async () =>
+    {
+        using var _ = stream;
+        var pcm = stream.Buffer.ToArray();
+        var samples = AudioConvert.Pcm16ToWhisper(pcm, AudioConvert.WhisperRate, 1);
+        var listening = System.Diagnostics.Stopwatch.StartNew();
+        string? text = null;
+        if (stream.Recognition is not null)
+        {
+            try { text = await stream.Recognition.FinishAsync(ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Escuta em tempo real não fechou ({Error}); transcrevendo o áudio inteiro", ex.Message);
+            }
+        }
+        if (text is null)
+        {
+            if (stt is null || !stt.Ready)
+            {
+                await SendAsync(OutboundMessage.Error(msg.Id, $"Voz indisponível ({stt?.Status ?? "desligado"})."), ct);
+                await SendAsync(OutboundMessage.Done(msg.Id), ct);
+                return;
+            }
+            text = samples.Length < AudioConvert.WhisperRate / 4 ? "" : await stt.TranscribeAsync(samples, ct);
+        }
+        timings?.Record("ouvir", listening.ElapsedMilliseconds);
+        await HandleHeardAsync(msg, text, samples, ct);
+    }, ct);
+
+    private sealed class AudioStream(string? escuta) : IDisposable
+    {
+        public string? Escuta { get; } = escuta;
+        public MemoryStream Buffer { get; } = new();
+        public IStreamingRecognition? Recognition { get; set; }
+
+        public void Dispose()
+        {
+            Recognition?.Dispose();
+            Buffer.Dispose();
+        }
+    }
+
+    /// <summary>Depois de transcrever: decide se era pro Pimpolho e responde.</summary>
+    private async Task HandleHeardAsync(InboundMessage msg, string text, float[] samples, CancellationToken ct)
+    {
         // Modo ouvinte: fala que não era pra ele (sem o nome) ou barulho é ignorada em silêncio.
         var ignore = msg.Escuta is "palavra" or "conversa"
             && (WakeWord.IsNoise(text) || (msg.Escuta == "palavra" && !WakeWord.Contains(text)));
@@ -173,7 +294,7 @@ public sealed class BrainSession(
             await brain.HandleAsync(new BrainTurn(text, msg.Status), this, ct);
         }
         await SendAsync(OutboundMessage.Done(msg.Id), ct);
-    }, ct);
+    }
 
     private static float Peak(float[] samples)
     {

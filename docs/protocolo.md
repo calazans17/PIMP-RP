@@ -11,6 +11,7 @@ seção 3).
 | `hello` | `token`, `client`, `backup` (opcional) | Logo que conecta. Obrigatório se o Core tiver `Token` configurado. `backup`: a cópia da memória que o app guardou (ver ação `backup`). |
 | `user_message` | `id`, `text`, `status` | O usuário escreveu pro Pimpolho. |
 | `audio_message` | `id`, `audio`, `sample_rate`, `channels`, `status`, `escuta` (opcional) | O usuário falou. `audio` = PCM 16 bits little-endian em base64 (o Godot manda mono 16 kHz, até 30 s). `escuta`: `palavra` (modo ouvinte: só vale se tiver o nome "Pimpolho") ou `conversa` (modo ouvinte logo depois de ele responder: só barulho é ignorado). |
+| `audio_stream` | `id`, `fase` (`inicio`, `pedaco`, `fim`, `cancelar`), `audio` (no `pedaco`: PCM 16 bits mono 16 kHz em base64), `escuta` (no `inicio`), `status` (no `fim`) | Escuta em tempo real: o app manda a fala em pedaços enquanto a pessoa fala. O Core vai devolvendo `transcript_parcial` e, no `fim`, segue igual ao `audio_message` (`transcript` + resposta). `cancelar` = era barulho curto, descarta. Só usar se o `welcome` trouxer `audio_stream` em `recursos`. |
 | `confirm` | `request_id`, `approved` | Resposta a um `confirm_request`. |
 | `reset` | — | Esquece a conversa (`/reset` no chat). |
 
@@ -26,8 +27,9 @@ seção 3).
 
 | type | Campos | Significado |
 | --- | --- | --- |
-| `welcome` | `brain`, `version`, `stt` | Conectou. `brain` é `claude` ou `offline`; `stt` é o status da voz (`pronto`, `baixando modelo`, `desligado`, `erro: ...`). |
+| `welcome` | `brain`, `version`, `stt`, `recursos` (opcional) | Conectou. `recursos` lista o que este Core sabe a mais (ex: `audio_stream`). `brain` é `claude` ou `offline`; `stt` é o status da voz (`pronto`, `baixando modelo`, `desligado`, `erro: ...`). |
 | `transcript` | `reply_to`, `text`, `ignorado` (opcional) | O que o Core entendeu de um `audio_message` (vazio = não entendeu). Depois vem a resposta normal. Com `ignorado: true` (modo ouvinte, não era pro Pimpolho) não vem resposta, só o `done`. |
+| `transcript_parcial` | `reply_to`, `text` | Escuta em tempo real: o que o Core entendeu até agora de um `audio_stream` (o app mostra como legenda e troca a cada novo). O `transcript` final vem depois do `fim`. |
 | `action` | `reply_to`, `name`, `args` | Faça isto (tabela abaixo). Sem `reply_to` = o Core falando por conta própria (ex: aviso do agente de código). |
 | `confirm_request` | `reply_to`, `request_id`, `title`, `summary` | Ação AMARELA: mostre e pergunte. Sem resposta em 30 s, conta como "não". |
 | `done` | `reply_to` | Acabou a resposta àquela mensagem. |
