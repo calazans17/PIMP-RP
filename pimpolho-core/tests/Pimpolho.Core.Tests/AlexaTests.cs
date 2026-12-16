@@ -230,3 +230,203 @@ public class AlexaConversaTests
         Assert.Equal("<speak><voice name=\"Camila\">Oi</voice></speak>", Ssml(ponte.Speak("Oi", keepOpen: true)));
     }
 }
+
+public class AlexaVozDoPimpolhoTests
+{
+    private sealed class CerebroQueFala(string fala) : IBrainFactory, IBrain
+    {
+        public int Vezes { get; private set; }
+        public string Name => "falso";
+        public IBrain Create() => this;
+        public void Reset() { }
+
+        public Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
+        {
+            Vezes++;
+            return sink.SendActionAsync("falar", new JsonObject { ["texto"] = fala }, ct);
+        }
+    }
+
+    private sealed class VozFalsa
+    {
+        public List<string> Pedidos { get; } = [];
+        public bool Falha { get; set; }
+        public bool Trava { get; set; }
+
+        public async Task<byte[]?> Falar(string texto, CancellationToken ct)
+        {
+            Pedidos.Add(texto);
+            if (Trava) await Task.Delay(Timeout.Infinite, ct);
+            return Falha ? null : Encoding.UTF8.GetBytes("mp3:" + texto);
+        }
+    }
+
+    private const string Endereco = "https://pimpolho.exemplo";
+
+    private static JsonElement Conversa(string texto) => JsonDocument.Parse(
+        """{"request":{"type":"IntentRequest","intent":{"name":"ConversaIntent","slots":{"texto":{"name":"texto","value":""" + JsonSerializer.Serialize(texto) + "}}}}}").RootElement;
+
+    private static (AlexaBridge Ponte, AlexaAudio Audio, VozFalsa Voz) Montar(IBrainFactory cerebro)
+    {
+        var audio = new AlexaAudio();
+        var voz = new VozFalsa();
+        return (new AlexaBridge(cerebro, new AlexaOptions { SkillId = "x", EsperaSegundos = 2 },
+            NullLogger<AlexaBridge>.Instance, audio, voz.Falar), audio, voz);
+    }
+
+    private static string Ssml(JsonObject r) => r["response"]!["outputSpeech"]!["ssml"]!.ToString();
+
+    private static List<string> Audios(string ssml) =>
+        System.Text.RegularExpressions.Regex.Matches(ssml, @"<audio src=""https://pimpolho\.exemplo/alexa/audio/([^""]+)\.mp3""/>")
+            .Select(m => m.Groups[1].Value).ToList();
+
+    [Fact]
+    public async Task Resposta_sai_com_a_voz_da_thalita_em_mp3()
+    {
+        var (ponte, audio, voz) = Montar(new CerebroQueFala("Tô ótimo!"));
+        var r = await ponte.HandleAsync(Conversa("como você tá"), Endereco);
+        var ids = Audios(Ssml(r));
+        Assert.Single(ids);
+        Assert.Equal("mp3:Tô ótimo!", Encoding.UTF8.GetString(audio.Pegar(ids[0])!));
+        Assert.Contains("Tô ótimo!", voz.Pedidos);
+        // O "Mais alguma coisa?" também com a voz dele.
+        Assert.Contains("<audio", r["response"]!["reprompt"]!["outputSpeech"]!["ssml"]!.ToString());
+    }
+
+    [Fact]
+    public async Task Risada_vira_a_risadinha_do_pimpolho_antes_da_fala()
+    {
+        var (ponte, audio, voz) = Montar(new CerebroQueFala("Hahaha, que fofo!"));
+        var ids = Audios(Ssml(await ponte.HandleAsync(Conversa("oi"), Endereco)));
+        Assert.Equal(2, ids.Count);
+        Assert.Contains(ids[0], AlexaAudio.Risadas);
+        Assert.NotNull(audio.Pegar(ids[0]));
+        Assert.DoesNotContain(voz.Pedidos, p => p.Contains("aha"));
+    }
+
+    [Fact]
+    public async Task Sem_a_azure_vai_a_voz_da_alexa()
+    {
+        var (ponte, _, voz) = Montar(new CerebroQueFala("Tô ótimo!"));
+        voz.Falha = true;
+        var ssml = Ssml(await ponte.HandleAsync(Conversa("oi"), Endereco));
+        Assert.Equal("<speak>Tô ótimo!</speak>", ssml);
+    }
+
+    [Fact]
+    public async Task Azure_lenta_nao_estoura_o_tempo_da_alexa()
+    {
+        var (ponte, _, voz) = Montar(new CerebroQueFala("Tô ótimo!"));
+        voz.Trava = true;
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+        var ssml = Ssml(await ponte.HandleAsync(Conversa("oi"), Endereco));
+        Assert.Equal("<speak>Tô ótimo!</speak>", ssml);
+        Assert.True(relogio.Elapsed < AlexaBridge.EsperaVoz + TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task Frase_repetida_reaproveita_o_audio()
+    {
+        var (ponte, _, voz) = Montar(new CerebroQueFala("x"));
+        var launch = JsonDocument.Parse("""{"request":{"type":"LaunchRequest"}}""").RootElement;
+        await ponte.HandleAsync(launch, Endereco);
+        await ponte.HandleAsync(launch, Endereco);
+        Assert.Equal(1, voz.Pedidos.Count(p => p == "Oi! Pode falar."));
+    }
+
+    [Theory]
+    [InlineData("tchau", true)]
+    [InlineData("Sair", true)]
+    [InlineData("pode sair", true)]
+    [InlineData("chega por hoje", true)]
+    [InlineData("tchau pimpolho", true)]
+    [InlineData("fecha o pimpolho", true)]
+    [InlineData("para de falar disso", false)]
+    [InlineData("sair pra comer onde", false)]
+    [InlineData("como você tá", false)]
+    public void Reconhece_quando_o_dono_quer_sair(string frase, bool sai) =>
+        Assert.Equal(sai, AlexaBridge.Saindo(frase));
+
+    [Fact]
+    public async Task Falar_sair_fecha_sem_perguntar_pro_cerebro()
+    {
+        var cerebro = new CerebroQueFala("não devia");
+        var (ponte, _, _) = Montar(cerebro);
+        var r = await ponte.HandleAsync(Conversa("sair"), Endereco);
+        Assert.True(r["response"]!["shouldEndSession"]!.GetValue<bool>());
+        Assert.Equal(0, cerebro.Vezes);
+    }
+
+    [Fact]
+    public void Fala_guardada_some_depois_de_uns_minutos()
+    {
+        var agora = DateTimeOffset.UtcNow;
+        var audio = new AlexaAudio(() => agora);
+        var id = audio.Guardar("oi", [1, 2, 3]);
+        Assert.NotNull(audio.Pegar(id));
+        Assert.Null(audio.Pegar("nao-existe"));
+        agora += AlexaAudio.Validade + TimeSpan.FromSeconds(1);
+        Assert.Null(audio.Pegar(id));
+    }
+
+    [Fact]
+    public void Risadinhas_vem_junto_no_servidor_em_mp3()
+    {
+        foreach (var risada in AlexaAudio.Risadas)
+        {
+            var mp3 = new AlexaAudio().Pegar(risada);
+            Assert.NotNull(mp3);
+            Assert.True(mp3!.Length > 1000);
+            Assert.Equal(0xFF, mp3[0]); // começo de quadro MP3 (sem ID3)
+        }
+    }
+}
+
+public class AlexaEnderecoTests
+{
+    private sealed class Factory(string skill) : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>
+    {
+        public TempDir Dir { get; } = new();
+
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+        {
+            builder.UseSetting("Pimpolho:Brain", "offline");
+            builder.UseSetting("Pimpolho:DataDir", Dir.Path);
+            builder.UseSetting("Speech:Enabled", "false");
+            builder.UseSetting("Alexa:SkillId", skill);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            Dir.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Echo_busca_a_risadinha_pelo_servidor()
+    {
+        using var factory = new Factory("amzn1.ask.skill.teste");
+        var resposta = await factory.CreateClient().GetAsync("/alexa/audio/risada-1.mp3");
+        Assert.Equal(System.Net.HttpStatusCode.OK, resposta.StatusCode);
+        Assert.Equal("audio/mpeg", resposta.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Pedido_sem_assinatura_da_amazon_e_recusado()
+    {
+        using var factory = new Factory("amzn1.ask.skill.teste");
+        var resposta = await factory.CreateClient().PostAsync("/alexa",
+            new StringContent("""{"request":{"type":"LaunchRequest"}}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Sem_skill_configurada_nada_da_alexa_existe()
+    {
+        using var factory = new Factory("");
+        var client = factory.CreateClient();
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync("/alexa/audio/risada-1.mp3")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PostAsync("/alexa", new StringContent("{}"))).StatusCode);
+    }
+}

@@ -16,4 +16,8 @@
   <ItemGroup>
     <None Update="novidades.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Risadinhas do Pimpolho em MP3 pra Echo (a mesma risada que o app gera em código). -->
+    <EmbeddedResource Include="Alexa/Sons/*.mp3" LogicalName="Pimpolho.Core.Alexa.%(Filename).mp3" />
+  </ItemGroup>
 </Project>

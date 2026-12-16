@@ -31,18 +31,27 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
     private bool HasReserve => !string.IsNullOrWhiteSpace(options.AzureVoiceReserva) &&
         !string.Equals(options.AzureVoiceReserva.Trim(), options.AzureVoice.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    public async Task<byte[]?> SynthesizeAsync(string text, CancellationToken ct)
+    /// <summary>Formato da fala pro app (WAV, toca direto no Godot).</summary>
+    public const string WavFormat = "riff-24khz-16bit-mono-pcm";
+
+    /// <summary>Formato que a Echo aceita no &lt;audio&gt; da Alexa: MP3 de 48 kbps a 24 kHz.</summary>
+    public const string Mp3Format = "audio-24khz-48kbitrate-mono-mp3";
+
+    public Task<byte[]?> SynthesizeAsync(string text, CancellationToken ct) => SynthesizeAsync(text, WavFormat, ct);
+
+    /// <summary>A mesma voz (Thalita, tom, pausas, reserva) no formato pedido.</summary>
+    public async Task<byte[]?> SynthesizeAsync(string text, string format, CancellationToken ct)
     {
         if (!Ready || string.IsNullOrWhiteSpace(text)) return null;
         var clean = PiperTextToSpeech.Clean(text);
         var voice = Voice;
-        var (wav, status) = await RequestAsync(clean, voice, ct);
+        var (wav, status) = await RequestAsync(clean, voice, format, ct);
         if (wav is null && status == 400 && _pauses && !IsHd(voice))
         {
             // Recusou o SSML: pode ser o ajuste de pausas. Tira e tenta de novo (e não insiste nele).
             _pauses = false;
             logger.LogWarning("Azure recusou o SSML com pausas curtas; seguindo sem elas");
-            (wav, status) = await RequestAsync(clean, voice, ct);
+            (wav, status) = await RequestAsync(clean, voice, format, ct);
         }
         if (wav is not null || !HasReserve || voice != options.AzureVoice.Trim()) return wav;
         // A principal falhou: tenta a reserva nesta mesma frase (o dono não fica sem a Thalita).
@@ -52,10 +61,10 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
             logger.LogWarning("Voz {Voice} recusada pela Azure ({Status}); usando a reserva {Reserve}",
                 voice, status, options.AzureVoiceReserva.Trim());
         }
-        return (await RequestAsync(clean, options.AzureVoiceReserva.Trim(), ct)).Wav;
+        return (await RequestAsync(clean, options.AzureVoiceReserva.Trim(), format, ct)).Wav;
     }
 
-    private async Task<(byte[]? Wav, int Status)> RequestAsync(string text, string voice, CancellationToken ct)
+    private async Task<(byte[]? Wav, int Status)> RequestAsync(string text, string voice, string format, CancellationToken ct)
     {
         try
         {
@@ -65,7 +74,7 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
             };
             // A chave vai no cabeçalho (e não na URL) pra não aparecer em log de requisição.
             request.Headers.Add("Ocp-Apim-Subscription-Key", options.AzureKey.Trim());
-            request.Headers.Add("X-Microsoft-OutputFormat", "riff-24khz-16bit-mono-pcm");
+            request.Headers.Add("X-Microsoft-OutputFormat", format);
             request.Headers.Add("User-Agent", "pimpolho-core");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -76,6 +85,7 @@ public sealed class AzureTextToSpeech(SpeechOptions options, HttpClient http, IL
                 return (null, (int)response.StatusCode);
             }
             var bytes = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+            if (format != WavFormat) return (bytes.Length > 0 ? bytes : null, 200);
             return (Wav.IsWav(bytes) ? bytes : bytes.Length > 0 ? Wav.FromPcm16(bytes, 24000) : null, 200);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

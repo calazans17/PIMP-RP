@@ -13,8 +13,17 @@ namespace Pimpolho.Core.Alexa;
 /// não existe aqui. A Alexa corta a resposta em 8 s; se o cérebro demorar mais, a resposta
 /// fica guardada e sai no próximo "e aí?".
 /// </summary>
-public sealed class AlexaBridge(IBrainFactory brains, AlexaOptions options, ILogger<AlexaBridge> logger)
+public sealed class AlexaBridge(
+    IBrainFactory brains,
+    AlexaOptions options,
+    ILogger<AlexaBridge> logger,
+    AlexaAudio? audio = null,
+    Func<string, CancellationToken, Task<byte[]?>>? voz = null)
 {
+    /// <summary>Quanto a voz da Azure pode levar: a Alexa corta tudo em 8 s.</summary>
+    public static readonly TimeSpan EsperaVoz = TimeSpan.FromSeconds(2.5);
+
+    private int _risada;
     private readonly SemaphoreSlim _turns = new(1, 1);
     private IBrain? _brain;
     private Task<string>? _pending;
@@ -22,15 +31,16 @@ public sealed class AlexaBridge(IBrainFactory brains, AlexaOptions options, ILog
     /// <summary>Contexto que vai junto com cada fala: aqui não tem tela.</summary>
     public const string Context = "(Falando pela Alexa, só voz, sem tela nem painel: responda tudo na fala.) ";
 
-    public async Task<JsonObject> HandleAsync(JsonElement root)
+    /// <param name="endereco">Começo do endereço público (https://dominio) de onde a Echo busca a fala.</param>
+    public async Task<JsonObject> HandleAsync(JsonElement root, string? endereco = null)
     {
         var request = root.GetProperty("request");
         var type = request.GetProperty("type").GetString();
         switch (type)
         {
             case "LaunchRequest":
-                if (_pending is { IsCompleted: true }) return Speak(await TakePendingAsync(), keepOpen: true);
-                return Speak("Oi! Pode falar.", keepOpen: true);
+                if (_pending is { IsCompleted: true }) return await SpeakAsync(await TakePendingAsync(), true, endereco);
+                return await SpeakAsync("Oi! Pode falar.", true, endereco);
 
             case "IntentRequest":
                 var intent = request.GetProperty("intent");
@@ -38,15 +48,16 @@ public sealed class AlexaBridge(IBrainFactory brains, AlexaOptions options, ILog
                 switch (name)
                 {
                     case "AMAZON.StopIntent" or "AMAZON.CancelIntent" or "AMAZON.NoIntent":
-                        return Speak("Tchau! Tô por aqui.", keepOpen: false);
+                        return await SpeakAsync(Tchau, false, endereco);
                     case "AMAZON.HelpIntent":
-                        return Speak("É só falar comigo normal, do jeito que você fala no app. Pra sair, diz tchau.", keepOpen: true);
+                        return await SpeakAsync("É só falar comigo normal, do jeito que você fala no app. Pra sair, diz tchau.", true, endereco);
                     case "ConversaIntent":
                         var text = Slot(intent, "texto");
-                        if (string.IsNullOrWhiteSpace(text)) return Speak("Não entendi. Fala de novo?", keepOpen: true);
-                        return Speak(await AskAsync(text), keepOpen: true);
+                        if (string.IsNullOrWhiteSpace(text)) return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
+                        if (Saindo(text)) return await SpeakAsync(Tchau, false, endereco);
+                        return await SpeakAsync(await AskAsync(text), true, endereco);
                     default:
-                        return Speak("Não entendi. Fala de novo?", keepOpen: true);
+                        return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
                 }
 
             default:
@@ -54,6 +65,15 @@ public sealed class AlexaBridge(IBrainFactory brains, AlexaOptions options, ILog
                 return new JsonObject { ["version"] = "1.0", ["response"] = new JsonObject() };
         }
     }
+
+    private const string Tchau = "Tchau! Tô por aqui.";
+
+    /// <summary>
+    /// "Sair", "tchau", "chega": a frase livre pode engolir o pedido de sair antes da Alexa
+    /// reconhecer o "pare" dela, então a gente mesmo fecha.
+    /// </summary>
+    public static bool Saindo(string text) => Regex.IsMatch(text.Trim().ToLowerInvariant(),
+        @"^(?:(?:tchau|sair|sai|pode sair|chega|valeu|fecha|fechar|desliga|parar|pare|para|encerrar|encerra|tchauzinho|falou)(?:\s+(?:pimpolho|o pimpolho|por hoje|obrigado|obrigada))?|sai do pimpolho|fecha o pimpolho)[.!]*$");
 
     /// <summary>Pergunta ao cérebro e espera até o limite; passou disso, guarda pro "e aí?".</summary>
     public async Task<string> AskAsync(string text)
@@ -107,23 +127,76 @@ public sealed class AlexaBridge(IBrainFactory brains, AlexaOptions options, ILog
         intent.TryGetProperty("slots", out var slots) && slots.TryGetProperty(slot, out var s)
             && s.TryGetProperty("value", out var v) ? v.GetString() : null;
 
-    /// <summary>A resposta da Alexa em SSML (com a voz escolhida, se tiver).</summary>
+    /// <summary>
+    /// A resposta com a voz do Pimpolho: a fala da Thalita em MP3 (e a risadinha, se ele riu)
+    /// num &lt;audio&gt; que a Echo busca aqui. Sem a Azure, ou se ela demorar, vai a voz da Alexa.
+    /// </summary>
+    public async Task<JsonObject> SpeakAsync(string text, bool keepOpen, string? endereco)
+    {
+        // As duas falas ao mesmo tempo: em fila, a resposta mais o "Mais alguma coisa?" podiam passar dos 8 s.
+        var falando = AudioSsmlAsync(text, endereco, risada: true);
+        var perguntando = keepOpen ? AudioSsmlAsync("Mais alguma coisa?", endereco, risada: false) : Task.FromResult<string?>(null);
+        var fala = await falando;
+        var reprompt = await perguntando;
+        return fala is null ? Speak(text, keepOpen) : Response(fala, keepOpen, reprompt);
+    }
+
+    /// <summary>A resposta só em texto, falada pela voz da própria Alexa (ou a do Polly escolhida).</summary>
     public JsonObject Speak(string text, bool keepOpen)
     {
         var body = SecurityElement.Escape(Laugh.Has(text) ? Laugh.Strip(text) : text);
         if (!string.IsNullOrWhiteSpace(options.Voz))
             body = $"<voice name=\"{SecurityElement.Escape(options.Voz.Trim())}\">{body}</voice>";
+        return Response($"<speak>{body}</speak>", keepOpen, null);
+    }
+
+    private static JsonObject Response(string ssml, bool keepOpen, string? repromptSsml)
+    {
         var response = new JsonObject
         {
-            ["outputSpeech"] = new JsonObject { ["type"] = "SSML", ["ssml"] = $"<speak>{body}</speak>" },
+            ["outputSpeech"] = new JsonObject { ["type"] = "SSML", ["ssml"] = ssml },
             ["shouldEndSession"] = !keepOpen,
         };
         if (keepOpen)
             response["reprompt"] = new JsonObject
             {
-                ["outputSpeech"] = new JsonObject { ["type"] = "PlainText", ["text"] = "Mais alguma coisa?" },
+                ["outputSpeech"] = repromptSsml is null
+                    ? new JsonObject { ["type"] = "PlainText", ["text"] = "Mais alguma coisa?" }
+                    : new JsonObject { ["type"] = "SSML", ["ssml"] = repromptSsml },
             };
         return new JsonObject { ["version"] = "1.0", ["response"] = response };
+    }
+
+    private async Task<string?> AudioSsmlAsync(string text, string? endereco, bool risada)
+    {
+        if (audio is null || voz is null || string.IsNullOrWhiteSpace(endereco)) return null;
+        var riu = risada && Laugh.Has(text);
+        var limpo = riu ? Laugh.Strip(text) : text;
+        var partes = new List<string>();
+        if (riu) partes.Add(AlexaAudio.Risadas[_risada++ % AlexaAudio.Risadas.Count]);
+        if (!string.IsNullOrWhiteSpace(limpo))
+        {
+            var id = audio.JaTem(limpo);
+            if (id is null)
+            {
+                byte[]? mp3 = null;
+                try
+                {
+                    using var limite = new CancellationTokenSource(EsperaVoz);
+                    mp3 = await voz(limpo, limite.Token);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning("Voz do Pimpolho na Alexa falhou ({Error}); vai a voz da Alexa", ex.Message);
+                }
+                if (mp3 is null) return null;
+                id = audio.Guardar(limpo, mp3);
+            }
+            partes.Add(id);
+        }
+        if (partes.Count == 0) return null;
+        var baseUrl = endereco.TrimEnd('/');
+        return "<speak>" + string.Concat(partes.Select(p => $"<audio src=\"{baseUrl}/alexa/audio/{p}.mp3\"/>")) + "</speak>";
     }
 
     /// <summary>Junta o que o cérebro "falaria" no app; o resto (animação, tela) não tem na Echo.</summary>

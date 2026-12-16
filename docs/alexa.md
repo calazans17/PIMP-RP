@@ -14,8 +14,14 @@ Amazon, não vai pra loja e não precisa de certificação.
 - O Core confere que o pedido é mesmo da Amazon (certificado de `echo-api.amazon.com`,
   assinatura do corpo, horário de até 150 s) e que é da **sua** skill (`ALEXA_SKILL_ID`).
   Sem `ALEXA_SKILL_ID`, o endereço nem existe (404).
-- A Alexa só espera 8 s. Se o Pimpolho demorar mais de ~6,5 s, ele diz "me pergunta
+- A Alexa só espera 8 s. Se o Pimpolho demorar mais de ~5 s, ele diz "me pergunta
   'e aí?'" e a resposta fica guardada: na próxima fala ela sai.
+- A voz é a do Pimpolho (Thalita da Azure, com a risadinha): o Core gera a fala em MP3 e
+  a Echo busca em `/alexa/audio/<nome-aleatório>.mp3` (some em 10 min). Se a Azure falhar
+  ou demorar mais de 2,5 s, aquela resposta sai com a voz da própria Alexa.
+- Pra sair: "tchau", "sair", "chega", "pode sair", "fecha o pimpolho" (ou o "Alexa, para"
+  de sempre). Ficar quieto também fecha: ele pergunta "mais alguma coisa?" e, sem resposta,
+  encerra.
 
 ## Passo a passo (uma vez só)
 
@@ -39,8 +45,8 @@ Amazon, não vai pra loja e não precisa de certificação.
 7. No console, aba **Test** → muda "Off" pra **Development**. Pode testar digitando
    "abre o pimpolho" ali mesmo, e depois falando com a Echo.
 
-Pra trocar a voz da Alexa por outra do Polly (ex.: `Camila`, `Vitoria`, `Ricardo`):
-`Alexa__Voz=Vitoria` no `.env`.
+Pra usar a voz da Alexa em vez da do Pimpolho: `Alexa__VozDoPimpolho=false` no `.env`
+(e, se quiser outra voz da Amazon, `Alexa__Voz=Vitoria`, `Camila` ou `Ricardo`).
 
 ## Modelo de interação (cola no JSON Editor)
 
@@ -60,7 +66,7 @@ frase livre.
         },
         { "name": "AMAZON.CancelIntent", "samples": [] },
         { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": ["tchau", "tchau pimpolho", "pode ir", "valeu"] },
+        { "name": "AMAZON.StopIntent", "samples": ["tchau", "tchau pimpolho", "pode ir", "valeu", "sair", "pode sair", "chega", "fecha o pimpolho"] },
         { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
         { "name": "AMAZON.FallbackIntent", "samples": [] }
       ],

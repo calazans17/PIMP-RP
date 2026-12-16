@@ -13,7 +13,12 @@ public sealed class AlexaOptions
     /// <summary>Voz da Alexa pra ele (ex: Camila, Vitoria, Thiago). Vazia = a voz normal da Alexa.</summary>
     public string Voz { get; set; } = "";
     /// <summary>A Alexa espera 8 s no máximo: depois disso a resposta fica guardada pro "e aí?".</summary>
-    public double EsperaSegundos { get; set; } = 6.5;
+    /// <remarks>5 s pro cérebro + até 2,5 s pra voz da Thalita.</remarks>
+    public double EsperaSegundos { get; set; } = 5.0;
+    /// <summary>Fala com a voz do Pimpolho (Thalita da Azure) em vez da voz da Alexa.</summary>
+    public bool VozDoPimpolho { get; set; } = true;
+    /// <summary>Endereço público do servidor (https://...). Vazio = o mesmo por onde a Alexa chamou.</summary>
+    public string EnderecoPublico { get; set; } = "";
 }
 
 /// <summary>

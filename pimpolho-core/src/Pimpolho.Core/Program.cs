@@ -69,8 +69,11 @@ if (string.IsNullOrWhiteSpace(speechOptions.AzureKey))
     speechOptions.AzureKey = Environment.GetEnvironmentVariable("AZURE_SPEECH_KEY") ?? "";
 if (Environment.GetEnvironmentVariable("AZURE_SPEECH_REGION") is { Length: > 0 } azureRegion)
     speechOptions.AzureRegion = azureRegion;
+// A Thalita é uma só: a mesma instância fala no app e na Alexa (em MP3).
+builder.Services.AddSingleton(sp =>
+    new AzureTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<AzureTextToSpeech>>()));
 builder.Services.AddSingleton<ITextToSpeech>(sp => new FallbackTextToSpeech(
-    new AzureTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<AzureTextToSpeech>>()),
+    sp.GetRequiredService<AzureTextToSpeech>(),
     new FallbackTextToSpeech(
         new GoogleTextToSpeech(speechOptions, new HttpClient(), sp.GetRequiredService<ILogger<GoogleTextToSpeech>>()),
         new PiperTextToSpeech(speechOptions, new ProcessRunner(), sp.GetRequiredService<ILogger<PiperTextToSpeech>>())),
@@ -95,7 +98,17 @@ if (string.IsNullOrWhiteSpace(alexaOptions.SkillId))
     alexaOptions.SkillId = Environment.GetEnvironmentVariable("ALEXA_SKILL_ID") ?? "";
 builder.Services.AddSingleton(alexaOptions);
 builder.Services.AddSingleton(sp => new AlexaVerifier(alexaOptions, AlexaVerifier.HttpFetcher(new HttpClient())));
-builder.Services.AddSingleton<AlexaBridge>();
+builder.Services.AddSingleton<AlexaAudio>();
+builder.Services.AddSingleton(sp =>
+{
+    var azure = sp.GetRequiredService<AzureTextToSpeech>();
+    // Sem a Azure configurada (ou desligado por opção) a Echo fala com a voz dela mesma.
+    Func<string, CancellationToken, Task<byte[]?>>? voz = alexaOptions.VozDoPimpolho && azure.Ready
+        ? (texto, ct) => azure.SynthesizeAsync(texto, AzureTextToSpeech.Mp3Format, ct)
+        : null;
+    return new AlexaBridge(sp.GetRequiredService<IBrainFactory>(), alexaOptions,
+        sp.GetRequiredService<ILogger<AlexaBridge>>(), sp.GetRequiredService<AlexaAudio>(), voz);
+});
 
 var app = builder.Build();
 
@@ -169,8 +182,18 @@ app.MapPost("/alexa", async (HttpContext context, AlexaVerifier verifier, AlexaB
         return Results.BadRequest();
     }
     using var json = System.Text.Json.JsonDocument.Parse(body);
-    return Results.Json(await alexa.HandleAsync(json.RootElement));
+    // O Caddy repassa o domínio original: é por ele que a Echo vai buscar a fala.
+    var endereco = string.IsNullOrWhiteSpace(alexaOptions.EnderecoPublico)
+        ? $"https://{context.Request.Host}"
+        : alexaOptions.EnderecoPublico;
+    return Results.Json(await alexa.HandleAsync(json.RootElement, endereco));
 });
+
+// A fala em MP3 que a Echo busca (nome aleatório, some em minutos).
+app.MapGet("/alexa/audio/{id}.mp3", (string id, AlexaAudio audio) =>
+    string.IsNullOrWhiteSpace(alexaOptions.SkillId) || audio.Pegar(id) is not { } mp3
+        ? Results.NotFound()
+        : Results.File(mp3, "audio/mpeg"));
 
 app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt,
     ITextToSpeech tts) => Results.Ok(new

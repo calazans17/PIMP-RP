@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 16/12/2026 — Na Alexa agora eu falo com a minha voz de verdade (a da Thalita), com risadinha e tudo. Pra me dispensar é só dizer "tchau", "sair" ou "chega".
+
 - 16/12/2026 — Agora dá pra falar comigo pela Alexa: "Alexa, abre o Pimpolho" e eu respondo pela Echo, com a mesma cabeça e memória do app. Se eu demorar pra pensar, me pergunta "e aí?" que eu conto. Coisas que precisam de confirmação na tela (tipo mandar e-mail) continuam só pelo app.
 
 - 12/12/2026 — Escuto em tempo real: enquanto você fala, o que eu tô entendendo aparece na tela, e quando você termina eu já entendi tudo (respondo mais rápido). Agora a Azure já sabe que meu nome é "Pimpolho", então eu acordo bem mais fácil. E se eu ouvir algo que não era comigo, mostro rapidinho o que entendi.
