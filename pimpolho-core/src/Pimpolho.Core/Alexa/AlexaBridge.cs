@@ -28,18 +28,28 @@ public sealed class AlexaBridge(
     private IBrain? _brain;
     private Turn? _turn;
 
-    /// <summary>Depois da primeira fala, quanto esperar pelo resto do turno antes de responder.</summary>
-    public static readonly TimeSpan Folga = TimeSpan.FromSeconds(0.8);
+    /// <summary>
+    /// Depois da primeira fala, quanto esperar pelo resto do turno antes de responder. Curto:
+    /// o resto costuma ser só anotação (memória, emoção); confirmação que chegar depois é
+    /// perguntada na próxima fala do dono.
+    /// </summary>
+    public static readonly TimeSpan Folga = TimeSpan.FromSeconds(0.5);
+
+    /// <summary>Tudo (cérebro + voz) tem que caber nisso: a Alexa desiste em 8 s.</summary>
+    public static readonly TimeSpan Limite = TimeSpan.FromSeconds(7.2);
 
     /// <summary>Quanto o cérebro espera um "sim" falado antes de desistir da confirmação.</summary>
     public static readonly TimeSpan EsperaConfirmacao = TimeSpan.FromSeconds(90);
 
-    /// <summary>Contexto que vai junto com cada fala: aqui não tem tela.</summary>
-    public const string Context = "(Falando pela Alexa, só voz, sem tela nem painel: responda tudo na fala.) ";
+    /// <summary>Canal do turno: o cérebro sabe que é pela Echo (sem tela) e o registro marca "(pela Alexa)".</summary>
+    public const string Canal = "alexa";
 
     /// <param name="endereco">Começo do endereço público (https://dominio) de onde a Echo busca a fala.</param>
     public async Task<JsonObject> HandleAsync(JsonElement root, string? endereco = null)
     {
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+        var limite = DateTime.UtcNow + Limite;
+        Task<JsonObject> SpeakAsync(string text, bool keepOpen, string? endereco) => this.SpeakAsync(text, keepOpen, endereco, limite);
         var request = root.GetProperty("request");
         var type = request.GetProperty("type").GetString();
         switch (type)
@@ -68,7 +78,11 @@ public sealed class AlexaBridge(
                         var text = Slot(intent, "texto");
                         if (string.IsNullOrWhiteSpace(text)) return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
                         if (Saindo(text) && _turn?.AwaitingAnswer != true) return await SpeakAsync(Tchau, false, endereco);
-                        return await SpeakAsync(await AskAsync(text), true, endereco);
+                        var resposta = await AskAsync(text);
+                        var pronto = await SpeakAsync(resposta, true, endereco);
+                        logger.LogInformation("Alexa ouviu \"{Texto}\" e respondeu em {Ms} ms: \"{Resposta}\"",
+                            text, relogio.ElapsedMilliseconds, resposta);
+                        return pronto;
                     default:
                         return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
                 }
@@ -131,19 +145,47 @@ public sealed class AlexaBridge(
                 turn.Answer(Sim(text));
                 return await CollectAsync(turn, deadline);
             }
-            if (turn is not null && !turn.Done.IsCompleted && !turn.Delivered)
-                return await CollectAsync(turn, deadline);  // ainda pensando na anterior: o "e aí?" cai aqui
+            // A confirmação chegou depois da resposta (o cérebro pediu enquanto a Echo falava): pergunta agora.
+            if (turn is not null && turn.ShouldAsk) return turn.Take();
+            if (turn is not null && !turn.Delivered && (!turn.Done.IsCompleted || turn.HasSaid))
+            {
+                // A anterior ainda não chegou no dono (pensando, ou pronta esperando o "e aí?"): ela vem
+                // primeiro. Pergunta nova no meio não se perde calada: ele pede pra repetir.
+                var anterior = await CollectAsync(turn, deadline);
+                return Continuando(text) || !turn.Delivered ? anterior : anterior + " Essa era a anterior; repete a nova?";
+            }
             if (turn is not null && turn.HasSaid && Continuando(text))
                 return await CollectAsync(turn, deadline);
+            if (turn is not null && !turn.Done.IsCompleted)
+            {
+                // A anterior já respondeu e está terminando (memória, pedido): espera um pouco, que
+                // ela pode pedir confirmação; e a nova ia ficar na fila atrás dela de qualquer jeito.
+                await SettleAsync(turn, Min(deadline, DateTime.UtcNow + TimeSpan.FromSeconds(2)));
+                if (turn.ShouldAsk) return turn.Take();
+            }
 
             turn = new Turn();
-            turn.Done = RunTurnAsync(Context + text, turn);
+            turn.Done = RunTurnAsync(text, turn);
             _turn = turn;
             return await CollectAsync(turn, deadline);
         }
         finally
         {
             _ask.Release();
+        }
+    }
+
+    private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
+
+    /// <summary>Espera o turno terminar ou pedir confirmação, até o limite.</summary>
+    private static async Task SettleAsync(Turn turn, DateTime until)
+    {
+        while (!turn.Done.IsCompleted && !turn.ShouldAsk)
+        {
+            var changed = turn.Changed;
+            var wait = until - DateTime.UtcNow;
+            if (wait <= TimeSpan.Zero || turn.Done.IsCompleted || turn.ShouldAsk) return;
+            await Task.WhenAny(changed, turn.Done, Task.Delay(wait));
         }
     }
 
@@ -179,7 +221,7 @@ public sealed class AlexaBridge(
         {
             var brain = _brain ??= brains.Create();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            await brain.HandleAsync(new BrainTurn(text, new Protocol.PimpolhoStatus { State = "alexa" }), sink, timeout.Token);
+            await brain.HandleAsync(new BrainTurn(text, null, Canal), sink, timeout.Token);
         }
         catch (Exception ex)
         {
@@ -259,11 +301,15 @@ public sealed class AlexaBridge(
     /// A resposta com a voz do Pimpolho: a fala da Thalita em MP3 (e a risadinha, se ele riu)
     /// num &lt;audio&gt; que a Echo busca aqui. Sem a Azure, ou se ela demorar, vai a voz da Alexa.
     /// </summary>
-    public async Task<JsonObject> SpeakAsync(string text, bool keepOpen, string? endereco)
+    public async Task<JsonObject> SpeakAsync(string text, bool keepOpen, string? endereco, DateTime? limite = null)
     {
+        // A voz ganha o que sobrou do tempo da Alexa (até 2,5 s); se não sobrou, vai a voz dela mesma.
+        var espera = EsperaVoz;
+        if (limite is { } l && l - DateTime.UtcNow < espera) espera = l - DateTime.UtcNow;
+        if (espera < TimeSpan.FromSeconds(0.4)) return Speak(text, keepOpen);
         // As duas falas ao mesmo tempo: em fila, a resposta mais o "Mais alguma coisa?" podiam passar dos 8 s.
-        var falando = AudioSsmlAsync(text, endereco, risada: true);
-        var perguntando = keepOpen ? AudioSsmlAsync("Mais alguma coisa?", endereco, risada: false) : Task.FromResult<string?>(null);
+        var falando = AudioSsmlAsync(text, endereco, risada: true, espera);
+        var perguntando = keepOpen ? AudioSsmlAsync("Mais alguma coisa?", endereco, risada: false, espera) : Task.FromResult<string?>(null);
         var fala = await falando;
         var reprompt = await perguntando;
         return fala is null ? Speak(text, keepOpen) : Response(fala, keepOpen, reprompt);
@@ -295,7 +341,7 @@ public sealed class AlexaBridge(
         return new JsonObject { ["version"] = "1.0", ["response"] = response };
     }
 
-    private async Task<string?> AudioSsmlAsync(string text, string? endereco, bool risada)
+    private async Task<string?> AudioSsmlAsync(string text, string? endereco, bool risada, TimeSpan espera)
     {
         if (audio is null || voz is null || string.IsNullOrWhiteSpace(endereco)) return null;
         var riu = risada && Laugh.Has(text);
@@ -310,7 +356,7 @@ public sealed class AlexaBridge(
                 byte[]? mp3 = null;
                 try
                 {
-                    using var limite = new CancellationTokenSource(EsperaVoz);
+                    using var limite = new CancellationTokenSource(espera);
                     mp3 = await voz(limpo, limite.Token);
                 }
                 catch (Exception ex)

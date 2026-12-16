@@ -48,7 +48,9 @@ public sealed class AlexaVerifier(
         X509Certificate2Collection chain;
         try
         {
-            chain = _chains.TryGetValue(url.ToString(), out var cached) ? cached : await fetchChain(url);
+            chain = _chains.TryGetValue(url.ToString(), out var cached) && cached.Count > 0 && _now() <= cached[0].NotAfter
+                ? cached
+                : await fetchChain(url);
         }
         catch (Exception ex)
         {

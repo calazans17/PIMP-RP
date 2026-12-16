@@ -117,7 +117,7 @@ public sealed class SubscriptionMind : IDisposable
         await Apply(reply, sink, ct, early.Spoken);
 
         // Conversa recente + cópia pro celular (o disco do servidor pode ser apagado ao reiniciar).
-        _memory.RecordExchange(turn.Text, Str(reply, "fala") ?? "");
+        _memory.RecordExchange(turn.Registro, Str(reply, "fala") ?? "");
         try { await sink.SendActionAsync("backup", _memory.Backup(), ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogDebug(ex, "Backup não foi pro app"); }
     }

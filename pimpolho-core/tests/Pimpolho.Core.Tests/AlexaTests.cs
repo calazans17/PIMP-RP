@@ -3,6 +3,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pimpolho.Core.Alexa;
 using Pimpolho.Core.Brain;
@@ -118,6 +120,7 @@ public class AlexaConversaTests
     private sealed class CerebroFalso(Func<BrainTurn, IActionSink, Task> responder) : IBrainFactory, IBrain
     {
         public List<string> Ouvido { get; } = [];
+        public List<string?> Canais { get; } = [];
         public string Name => "falso";
         public IBrain Create() => this;
         public void Reset() { }
@@ -125,6 +128,7 @@ public class AlexaConversaTests
         public async Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
         {
             Ouvido.Add(turn.Text);
+            Canais.Add(turn.Canal);
             await responder(turn, sink);
         }
     }
@@ -164,8 +168,8 @@ public class AlexaConversaTests
         });
         var r = await Ponte(cerebro).HandleAsync(Conversa("como tá o tempo"));
         Assert.Equal("<speak>Tá fazendo 22 graus. Leva casaco &amp; guarda-chuva.</speak>", Ssml(r));
-        Assert.StartsWith(AlexaBridge.Context, cerebro.Ouvido.Single());
-        Assert.EndsWith("como tá o tempo", cerebro.Ouvido.Single());
+        Assert.Equal("como tá o tempo", cerebro.Ouvido.Single());
+        Assert.Equal(AlexaBridge.Canal, cerebro.Canais.Single());
     }
 
     [Fact]
@@ -538,4 +542,229 @@ public class AlexaRapidaTests
     [InlineData("sim não espera", false)]
     [InlineData("o que é isso", false)]
     public void Entende_o_sim_falado(string frase, bool sim) => Assert.Equal(sim, AlexaBridge.Sim(frase));
+}
+
+public class AlexaPenteFinoTests
+{
+    private sealed class Cerebro(Func<BrainTurn, IActionSink, Task> responder) : IBrainFactory, IBrain
+    {
+        public List<string> Ouvido { get; } = [];
+        public string Name => "falso";
+        public IBrain Create() => this;
+        public void Reset() { }
+
+        public Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
+        {
+            Ouvido.Add(turn.Text);
+            return responder(turn, sink);
+        }
+    }
+
+    private static Task Fala(IActionSink sink, string texto) =>
+        sink.SendActionAsync("falar", new JsonObject { ["texto"] = texto }, CancellationToken.None);
+
+    private static AlexaBridge Ponte(IBrainFactory cerebro, double espera = 3) =>
+        new(cerebro, new AlexaOptions { SkillId = "x", EsperaSegundos = espera }, NullLogger<AlexaBridge>.Instance);
+
+    private static JsonElement Conversa(string texto) => JsonDocument.Parse(
+        """{"request":{"type":"IntentRequest","intent":{"name":"ConversaIntent","slots":{"texto":{"name":"texto","value":""" + JsonSerializer.Serialize(texto) + "}}}}}").RootElement;
+
+    private static string Ssml(JsonObject r) => r["response"]!["outputSpeech"]!["ssml"]!.ToString();
+
+    [Fact]
+    public void Cerebro_sabe_que_e_pela_alexa_sem_sujar_o_que_o_dono_disse()
+    {
+        var formatado = StatusFormatter.Format(new BrainTurn("como tá o tempo", null, AlexaBridge.Canal));
+        Assert.Contains("<canal>alexa:", formatado);
+        Assert.Contains("Não use painel", formatado);
+        Assert.Contains("<usuario>como tá o tempo</usuario>", formatado);
+        Assert.DoesNotContain("<canal>", StatusFormatter.Format(new BrainTurn("oi", null)));
+    }
+
+    [Fact]
+    public void Registro_da_conversa_marca_o_que_veio_pela_alexa()
+    {
+        Assert.Equal("(pela Alexa) troca o chapéu", new BrainTurn("troca o chapéu", null, AlexaBridge.Canal).Registro);
+        Assert.Equal("troca o chapéu", new BrainTurn("troca o chapéu", null).Registro);
+    }
+
+    [Fact]
+    public async Task Confirmacao_que_chega_depois_da_resposta_e_perguntada_na_proxima()
+    {
+        var respostas = new List<bool>();
+        var cerebro = new Cerebro(async (_, sink) =>
+        {
+            await Fala(sink, "Bora!");
+            await Task.Delay(1200);  // o resto do JSON (o pedido) chega depois da folga
+            var ok = await sink.RequestConfirmationAsync("Registrar pedido de projeto?", "titulo: Site da padaria", CancellationToken.None);
+            respostas.Add(ok);
+            await Fala(sink, ok ? "Anotado!" : "Deixei quieto.");
+        });
+        var ponte = Ponte(cerebro);
+        Assert.Contains("Bora!", Ssml(await ponte.HandleAsync(Conversa("faz um site pra padaria"))));
+        await Task.Delay(1500);
+
+        // Seja lá o que ele disser agora, primeiro vem a pergunta (um "sim" adiantado não vale).
+        var pergunta = Ssml(await ponte.HandleAsync(Conversa("sim")));
+        Assert.Contains("Site da padaria", pergunta);
+        Assert.Empty(respostas);
+
+        Assert.Contains("Anotado!", Ssml(await ponte.HandleAsync(Conversa("pode"))));
+        Assert.Equal([true], respostas);
+        Assert.Single(cerebro.Ouvido);
+    }
+
+    [Fact]
+    public async Task Pergunta_nova_espera_a_anterior_que_ainda_ia_pedir_confirmacao()
+    {
+        var respostas = new List<bool>();
+        var cerebro = new Cerebro(async (turn, sink) =>
+        {
+            if (turn.Text != "faz um site") { await Fala(sink, "Outra coisa."); return; }
+            await Fala(sink, "Bora!");
+            await Task.Delay(900);
+            respostas.Add(await sink.RequestConfirmationAsync("Registrar pedido de projeto?", "titulo: Site", CancellationToken.None));
+        });
+        var ponte = Ponte(cerebro);
+        await ponte.HandleAsync(Conversa("faz um site"));
+        var r = Ssml(await ponte.HandleAsync(Conversa("e o tempo hoje")));
+        Assert.Contains("Site", r);
+        Assert.Contains("sim ou não", r);
+    }
+
+    [Fact]
+    public async Task Pergunta_nova_enquanto_pensava_na_anterior_nao_some_calada()
+    {
+        var libera = new TaskCompletionSource();
+        var cerebro = new Cerebro(async (turn, sink) =>
+        {
+            await libera.Task;
+            await Fala(sink, "Resposta da primeira.");
+        });
+        var ponte = Ponte(cerebro, espera: 0.2);
+        Assert.Contains("e aí", Ssml(await ponte.HandleAsync(Conversa("pesquisa uma coisa longa"))));
+        libera.SetResult();
+        var r = Ssml(await ponte.HandleAsync(Conversa("qual a capital da frança")));
+        Assert.Contains("Resposta da primeira.", r);
+        Assert.Contains("repete a nova", r);
+    }
+
+    [Fact]
+    public async Task Sem_tempo_pra_voz_da_azure_vai_direto_a_voz_da_alexa()
+    {
+        var pedidos = 0;
+        var ponte = new AlexaBridge(new Cerebro((_, _) => Task.CompletedTask), new AlexaOptions { SkillId = "x" },
+            NullLogger<AlexaBridge>.Instance, new AlexaAudio(), (_, _) => { pedidos++; return Task.FromResult<byte[]?>([1]); });
+        var r = await ponte.SpeakAsync("Oi", true, "https://x", DateTime.UtcNow + TimeSpan.FromSeconds(0.2));
+        Assert.Equal("<speak>Oi</speak>", Ssml(r));
+        Assert.Equal(0, pedidos);
+    }
+}
+
+public class AlexaCertificadoRenovadoTests
+{
+    [Fact]
+    public async Task Certificado_vencido_no_cache_e_buscado_de_novo()
+    {
+        const string skill = "amzn1.ask.skill.teste";
+        static (RSA, X509Certificate2) Cert(DateTimeOffset de, DateTimeOffset ate)
+        {
+            var key = RSA.Create(2048);
+            var req = new CertificateRequest("CN=echo-api.amazon.com", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            return (key, req.CreateSelfSigned(de, ate));
+        }
+        var agora = DateTimeOffset.UtcNow;
+        var (velhaChave, velho) = Cert(agora.AddDays(-1), agora.AddDays(1));
+        var (novaChave, novo) = Cert(agora.AddDays(-1), agora.AddDays(30));
+        var buscas = 0;
+        var verificador = new AlexaVerifier(new AlexaOptions { SkillId = skill },
+            _ => Task.FromResult(new X509Certificate2Collection(++buscas == 1 ? velho : novo)), (_, _) => true, () => agora);
+
+        byte[] Corpo() => Encoding.UTF8.GetBytes(
+            """{"session":{"application":{"applicationId":"amzn1.ask.skill.teste"}},"request":{"type":"LaunchRequest","timestamp":""" +
+            JsonSerializer.Serialize(agora.ToString("yyyy-MM-ddTHH:mm:ssZ")) + "}}");
+        string Assina(RSA k, byte[] b) => Convert.ToBase64String(k.SignData(b, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+        const string url = "https://s3.amazonaws.com/echo.api/echo-api-cert.pem";
+
+        var corpo = Corpo();
+        Assert.Null(await verificador.CheckAsync(url, Assina(velhaChave, corpo), corpo));
+        agora = agora.AddDays(2);  // a Amazon trocou o certificado
+        corpo = Corpo();
+        Assert.Null(await verificador.CheckAsync(url, Assina(novaChave, corpo), corpo));
+        Assert.Equal(2, buscas);
+    }
+}
+
+public class AlexaPontaAPontaTests
+{
+    private const string Skill = "amzn1.ask.skill.teste";
+    private static readonly RSA Chave = RSA.Create(2048);
+
+    private sealed class Factory : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>
+    {
+        public TempDir Dir { get; } = new();
+
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+        {
+            builder.UseSetting("Pimpolho:Brain", "offline");
+            builder.UseSetting("Pimpolho:DataDir", Dir.Path);
+            builder.UseSetting("Speech:Enabled", "false");
+            builder.UseSetting("Alexa:SkillId", Skill);
+            builder.ConfigureTestServices(services =>
+            {
+                // O certificado "da Amazon" é de mentira, mas a conta da assinatura é a de verdade.
+                var req = new CertificateRequest("CN=echo-api.amazon.com", Chave, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+                services.AddSingleton(new AlexaVerifier(new AlexaOptions { SkillId = Skill },
+                    _ => Task.FromResult(new X509Certificate2Collection(cert)), (_, _) => true));
+            });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            Dir.Dispose();
+        }
+    }
+
+    private static async Task<JsonNode> Mandar(HttpClient client, string request)
+    {
+        var corpo = Encoding.UTF8.GetBytes(
+            """{"version":"1.0","session":{"new":true,"application":{"applicationId":"amzn1.ask.skill.teste"}},"request":""" + request + "}");
+        var msg = new HttpRequestMessage(HttpMethod.Post, "/alexa") { Content = new ByteArrayContent(corpo) };
+        msg.Headers.Add("SignatureCertChainUrl", "https://s3.amazonaws.com/echo.api/echo-api-cert.pem");
+        msg.Headers.Add("Signature-256", Convert.ToBase64String(Chave.SignData(corpo, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)));
+        var resposta = await client.SendAsync(msg);
+        Assert.Equal(System.Net.HttpStatusCode.OK, resposta.StatusCode);
+        return JsonNode.Parse(await resposta.Content.ReadAsStringAsync())!;
+    }
+
+    private static string Intencao(string texto) =>
+        "{\"type\":\"IntentRequest\",\"timestamp\":" + Agora() +
+        ",\"intent\":{\"name\":\"ConversaIntent\",\"slots\":{\"texto\":{\"name\":\"texto\",\"value\":" +
+        JsonSerializer.Serialize(texto) + "}}}}";
+
+    private static string Agora() => JsonSerializer.Serialize(DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"));
+
+    [Fact]
+    public async Task Abre_conversa_e_fecha_como_a_echo_faria()
+    {
+        using var factory = new Factory();
+        var client = factory.CreateClient();
+
+        var oi = await Mandar(client, $$"""{"type":"LaunchRequest","timestamp":{{Agora()}}}""");
+        Assert.Contains("Pode falar", oi["response"]!["outputSpeech"]!["ssml"]!.ToString());
+        Assert.False(oi["response"]!["shouldEndSession"]!.GetValue<bool>());
+
+        var conversa = await Mandar(client, Intencao("oi pimpolho"));
+        var fala = conversa["response"]!["outputSpeech"]!["ssml"]!.ToString();
+        Assert.StartsWith("<speak>", fala);
+        Assert.True(fala.Length > "<speak></speak>".Length);
+
+        var tchau = await Mandar(client, Intencao("tchau"));
+        Assert.True(tchau["response"]!["shouldEndSession"]!.GetValue<bool>());
+
+        var fim = await Mandar(client, $$"""{"type":"SessionEndedRequest","timestamp":{{Agora()}},"reason":"USER_INITIATED"}""");
+        Assert.Empty(fim["response"]!.AsObject());
+    }
 }

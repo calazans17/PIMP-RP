@@ -14,6 +14,9 @@ Amazon, não vai pra loja e não precisa de certificação.
 - O Core confere que o pedido é mesmo da Amazon (certificado de `echo-api.amazon.com`,
   assinatura do corpo, horário de até 150 s) e que é da **sua** skill (`ALEXA_SKILL_ID`).
   Sem `ALEXA_SKILL_ID`, o endereço nem existe (404).
+- O cérebro sabe que a conversa é pela Echo (sem tela) e responde tudo na fala; no
+  registro da conversa a frase fica marcada "(pela Alexa)", pra ele não confundir de onde veio.
+- Cada conversa aparece no log: `Alexa ouviu "..." e respondeu em N ms: "..."`.
 - Rapidez: "abre o Pimpolho" já acorda o cérebro enquanto a Echo diz oi, e a resposta sai
   assim que ele fala (não espera ele terminar de anotar memória e afins).
 - A Alexa só espera 8 s. Se o Pimpolho demorar mais de ~5 s, ele diz "me pergunta
@@ -53,7 +56,11 @@ Pra usar a voz da Alexa em vez da do Pimpolho: `Alexa__VozDoPimpolho=false` no `
 ## Modelo de interação (cola no JSON Editor)
 
 O `texto` pega qualquer frase: os exemplos variados só ensinam a Alexa que ali cabe
-frase livre.
+frase livre. De propósito **não tem** `AMAZON.FallbackIntent`: com ele, a Alexa joga fora
+(sem o texto) toda frase que acha "fora do assunto", e o Pimpolho só ouviria "não entendi".
+
+Dá pra falar direto, sem abrir antes: "Alexa, pede pro Pimpolho trocar o chapéu" ou
+"Alexa, pergunta pro Pimpolho como tá o tempo".
 
 ```json
 {
@@ -71,8 +78,7 @@ frase livre.
         { "name": "AMAZON.StopIntent", "samples": ["tchau", "tchau pimpolho", "pode ir", "valeu", "sair", "pode sair", "chega", "fecha o pimpolho"] },
         { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
         { "name": "AMAZON.YesIntent", "samples": [] },
-        { "name": "AMAZON.NoIntent", "samples": [] },
-        { "name": "AMAZON.FallbackIntent", "samples": [] }
+        { "name": "AMAZON.NoIntent", "samples": [] }
       ],
       "types": [
         {
