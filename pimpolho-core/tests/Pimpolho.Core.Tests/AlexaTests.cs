@@ -650,6 +650,19 @@ public class AlexaPenteFinoTests
     }
 
     [Fact]
+    public async Task Alarme_pela_alexa_avisa_que_so_toca_no_app()
+    {
+        var cerebro = new Cerebro(async (_, sink) =>
+        {
+            await Fala(sink, "Pronto, te acordo às sete!");
+            await sink.SendActionAsync("alarme", new JsonObject { ["tipo"] = "alarme", ["horario"] = "07:00" }, CancellationToken.None);
+        });
+        var r = Ssml(await Ponte(cerebro).HandleAsync(Conversa("me acorda às sete")));
+        Assert.Contains("só consigo pôr pelo app", r);
+        Assert.Contains("alarme e lembrete", StatusFormatter.Format(new BrainTurn("x", null, AlexaBridge.Canal)).ToLowerInvariant());
+    }
+
+    [Fact]
     public async Task Sem_tempo_pra_voz_da_azure_vai_direto_a_voz_da_alexa()
     {
         var pedidos = 0;

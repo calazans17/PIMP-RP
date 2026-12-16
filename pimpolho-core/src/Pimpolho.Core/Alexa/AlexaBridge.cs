@@ -376,10 +376,19 @@ public sealed class AlexaBridge(
     /// <summary>Junta o que o cérebro "falaria" no app; o resto (animação, tela) não tem na Echo.</summary>
     private sealed class SpeechSink(Turn turn) : IActionSink
     {
+        private bool _alarmeAvisado;
+
         public Task SendActionAsync(string name, JsonObject args, CancellationToken ct)
         {
             if (name == "falar" && args["texto"]?.ToString() is { Length: > 0 } fala) turn.Say(fala);
             else if (name == "mostrar_painel" && args["texto"]?.ToString() is { Length: > 0 } painel) turn.Say(Plain(painel));
+            // Alarme/timer/lembrete moram no app (tocam no celular): pela Echo não iam tocar e ele
+            // diria "pronto" à toa. Avisa de verdade.
+            else if (name == "alarme" && !_alarmeAvisado)
+            {
+                _alarmeAvisado = true;
+                turn.Say("Ah, mas alarme e lembrete eu só consigo pôr pelo app, tocando no celular. Pela Echo, pede direto pra Alexa.");
+            }
             return Task.CompletedTask;
         }
 
