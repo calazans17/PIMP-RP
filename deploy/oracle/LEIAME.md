@@ -98,8 +98,11 @@ outros, ajuste `Pimpolho__EmailReadTools` e `Pimpolho__EmailSendTool` no `.env`.
 
 ## Dia a dia
 
-- **Atualizações**: a cada 15 min o servidor puxa o `main` e, se o Core mudou, reconstrói
-  sozinho. Forçar agora: `~/PIMP-RP/deploy/oracle/atualizar.sh --forcar`.
+- **Atualizações**: a cada 5 min o servidor puxa o `main` e, se o Core mudou, reconstrói
+  sozinho (timer do sistema, como root). Forçar agora: `sudo ~/PIMP-RP/deploy/oracle/atualizar.sh --forcar`.
+  Histórico: `sudo tail -20 /var/log/pimpolho-atualizar.log`.
+  Máquina instalada antes de dez/2026 (usava o cron, que parava quando a pasta ficava do root):
+  rode uma vez `sudo bash ~/PIMP-RP/deploy/oracle/ligar-atualizacao.sh`.
 - **Ver o que está acontecendo**: `cd ~/PIMP-RP/deploy/oracle && sudo docker compose logs -f core`
 - **Trocar um token**: `nano ~/PIMP-RP/deploy/oracle/.env`, depois
   `cd ~/PIMP-RP/deploy/oracle && sudo docker compose up -d`.

@@ -80,10 +80,11 @@ export DOMINIO
 echo "==> Construindo e subindo (a 1ª vez demora uns 5-10 minutos; numa máquina pequena, até uns 30)..."
 sudo --preserve-env=DOMINIO docker compose up -d --build
 
-echo "==> Ligando a atualização automática (a cada 15 min puxa o main e reconstrói se mudou)..."
-chmod +x "$KIT/atualizar.sh"
-( crontab -l 2>/dev/null | grep -v 'deploy/oracle/atualizar.sh'; \
-  echo "*/15 * * * * $KIT/atualizar.sh >> $HOME/pimpolho-atualizar.log 2>&1" ) | crontab -
+echo "==> Ligando a atualização automática (a cada 5 min puxa o main e reconstrói se mudou)..."
+chmod +x "$KIT/atualizar.sh" "$KIT/ligar-atualizacao.sh"
+# Timer do sistema, como root (o cron do usuário parava quando a pasta ficava do root).
+# A construção de cima já subiu tudo: só liga o timer.
+sudo bash "$KIT/ligar-atualizacao.sh" --sem-atualizar
 
 echo "==> Esperando ficar pronto..."
 for _ in $(seq 1 60); do
