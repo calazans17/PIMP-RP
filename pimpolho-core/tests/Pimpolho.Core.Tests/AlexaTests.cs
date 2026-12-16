@@ -659,7 +659,7 @@ public class AlexaPenteFinoTests
         });
         var r = Ssml(await Ponte(cerebro).HandleAsync(Conversa("me acorda às sete")));
         Assert.Contains("só consigo pôr pelo app", r);
-        Assert.Contains("alarme e lembrete", StatusFormatter.Format(new BrainTurn("x", null, AlexaBridge.Canal)).ToLowerInvariant());
+        Assert.Contains("alarme, timer e lembrete", StatusFormatter.Format(new BrainTurn("x", null, AlexaBridge.Canal)).ToLowerInvariant());
     }
 
     [Fact]
