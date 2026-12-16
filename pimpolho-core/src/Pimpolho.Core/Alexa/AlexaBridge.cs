@@ -24,9 +24,15 @@ public sealed class AlexaBridge(
     public static readonly TimeSpan EsperaVoz = TimeSpan.FromSeconds(2.5);
 
     private int _risada;
-    private readonly SemaphoreSlim _turns = new(1, 1);
+    private readonly SemaphoreSlim _ask = new(1, 1);
     private IBrain? _brain;
-    private Task<string>? _pending;
+    private Turn? _turn;
+
+    /// <summary>Depois da primeira fala, quanto esperar pelo resto do turno antes de responder.</summary>
+    public static readonly TimeSpan Folga = TimeSpan.FromSeconds(0.8);
+
+    /// <summary>Quanto o cérebro espera um "sim" falado antes de desistir da confirmação.</summary>
+    public static readonly TimeSpan EsperaConfirmacao = TimeSpan.FromSeconds(90);
 
     /// <summary>Contexto que vai junto com cada fala: aqui não tem tela.</summary>
     public const string Context = "(Falando pela Alexa, só voz, sem tela nem painel: responda tudo na fala.) ";
@@ -39,7 +45,8 @@ public sealed class AlexaBridge(
         switch (type)
         {
             case "LaunchRequest":
-                if (_pending is { IsCompleted: true }) return await SpeakAsync(await TakePendingAsync(), true, endereco);
+                Warmup();
+                if (_turn is { } antes && antes.HasSaid) return await SpeakAsync(await AskAsync("e aí"), true, endereco);
                 return await SpeakAsync("Oi! Pode falar.", true, endereco);
 
             case "IntentRequest":
@@ -48,22 +55,42 @@ public sealed class AlexaBridge(
                 switch (name)
                 {
                     case "AMAZON.StopIntent" or "AMAZON.CancelIntent" or "AMAZON.NoIntent":
+                        // "Não" no meio de uma confirmação é resposta, não despedida.
+                        if (name == "AMAZON.NoIntent" && _turn?.AwaitingAnswer == true)
+                            return await SpeakAsync(await AskAsync("não"), true, endereco);
+                        _turn?.Answer(false);
                         return await SpeakAsync(Tchau, false, endereco);
+                    case "AMAZON.YesIntent" when _turn?.AwaitingAnswer == true:
+                        return await SpeakAsync(await AskAsync("sim"), true, endereco);
                     case "AMAZON.HelpIntent":
                         return await SpeakAsync("É só falar comigo normal, do jeito que você fala no app. Pra sair, diz tchau.", true, endereco);
                     case "ConversaIntent":
                         var text = Slot(intent, "texto");
                         if (string.IsNullOrWhiteSpace(text)) return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
-                        if (Saindo(text)) return await SpeakAsync(Tchau, false, endereco);
+                        if (Saindo(text) && _turn?.AwaitingAnswer != true) return await SpeakAsync(Tchau, false, endereco);
                         return await SpeakAsync(await AskAsync(text), true, endereco);
                     default:
                         return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
                 }
 
             default:
-                // SessionEndedRequest e afins: a Alexa só quer um ok.
+                // SessionEndedRequest e afins: a Alexa só quer um ok. Confirmação sem resposta = não.
+                _turn?.Answer(false);
                 return new JsonObject { ["version"] = "1.0", ["response"] = new JsonObject() };
         }
+    }
+
+    /// <summary>
+    /// "Alexa, abre o Pimpolho" já acorda o cérebro (o Claude Code fecha quando fica parado),
+    /// enquanto a Echo ainda está dizendo oi: a primeira pergunta sai bem mais rápido.
+    /// </summary>
+    private void Warmup()
+    {
+        _ = Task.Run(() =>
+        {
+            try { _brain = brains.Create(); }
+            catch (Exception ex) { logger.LogWarning(ex, "Não consegui acordar o cérebro pra Alexa"); }
+        });
     }
 
     private const string Tchau = "Tchau! Tô por aqui.";
@@ -75,51 +102,152 @@ public sealed class AlexaBridge(
     public static bool Saindo(string text) => Regex.IsMatch(text.Trim().ToLowerInvariant(),
         @"^(?:(?:tchau|sair|sai|pode sair|chega|valeu|fecha|fechar|desliga|parar|pare|para|encerrar|encerra|tchauzinho|falou)(?:\s+(?:pimpolho|o pimpolho|por hoje|obrigado|obrigada))?|sai do pimpolho|fecha o pimpolho)[.!]*$");
 
-    /// <summary>Pergunta ao cérebro e espera até o limite; passou disso, guarda pro "e aí?".</summary>
+    /// <summary>"Sim", "pode", "manda ver"... Qualquer outra coisa (ou um "não" no meio) é não.</summary>
+    public static bool Sim(string text)
+    {
+        var t = text.Trim().ToLowerInvariant();
+        if (Regex.IsMatch(t, @"\b(?:não|nao|nem|espera|cancela)\b")) return false;
+        return Regex.IsMatch(t, @"^(?:sim|pode|confirm\w*|manda|bora|isso|claro|ok|okay|beleza|fechou|faz|faça|positivo|aham|uhum|com certeza|certo|vai)\b");
+    }
+
+    /// <summary>"E aí?", "continua": quer o resto do que eu tava falando.</summary>
+    private static bool Continuando(string text) => Regex.IsMatch(text.Trim().ToLowerInvariant(),
+        @"^(?:e aí|e ai|e então|e entao|e daí|e dai|continua|continue|e|fala|e agora|termina|o resto)[?.!]*$");
+
+    /// <summary>
+    /// Uma fala do dono pela Echo. Responde assim que o cérebro falar (sem esperar ele terminar
+    /// de anotar memória e afins), ou quando ele pedir uma confirmação. Se nada sair até o limite
+    /// da Alexa, a resposta fica pro próximo "e aí?".
+    /// </summary>
     public async Task<string> AskAsync(string text)
     {
-        var wait = TimeSpan.FromSeconds(options.EsperaSegundos);
-        if (_pending is not null)
-        {
-            // Já tinha uma resposta a caminho: essa vem primeiro (o "e aí?" cai aqui).
-            if (await Finished(_pending, wait)) return await TakePendingAsync();
-            return "Ainda tô pensando... pergunta de novo daqui a pouquinho.";
-        }
-        var turn = RunTurnAsync(text);
-        if (await Finished(turn, wait)) return await turn;
-        _pending = turn;
-        return "Hmm, deixa eu pensar nessa... me pergunta 'e aí?' daqui a pouquinho.";
-    }
-
-    private static async Task<bool> Finished(Task task, TimeSpan wait) =>
-        await Task.WhenAny(task, Task.Delay(wait)) == task;
-
-    private async Task<string> TakePendingAsync()
-    {
-        var pending = _pending!;
-        _pending = null;
-        return await pending;
-    }
-
-    private async Task<string> RunTurnAsync(string text)
-    {
-        await _turns.WaitAsync();
+        await _ask.WaitAsync();
         try
         {
-            _brain ??= brains.Create();
-            var sink = new SpeechSink();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            await _brain.HandleAsync(new BrainTurn(Context + text, new Protocol.PimpolhoStatus { State = "alexa" }), sink, timeout.Token);
-            return sink.Answer();
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(options.EsperaSegundos);
+            var turn = _turn;
+            if (turn is not null && turn.AwaitingAnswer)
+            {
+                turn.Answer(Sim(text));
+                return await CollectAsync(turn, deadline);
+            }
+            if (turn is not null && !turn.Done.IsCompleted && !turn.Delivered)
+                return await CollectAsync(turn, deadline);  // ainda pensando na anterior: o "e aí?" cai aqui
+            if (turn is not null && turn.HasSaid && Continuando(text))
+                return await CollectAsync(turn, deadline);
+
+            turn = new Turn();
+            turn.Done = RunTurnAsync(Context + text, turn);
+            _turn = turn;
+            return await CollectAsync(turn, deadline);
+        }
+        finally
+        {
+            _ask.Release();
+        }
+    }
+
+    private async Task<string> CollectAsync(Turn turn, DateTime deadline)
+    {
+        while (true)
+        {
+            var now = DateTime.UtcNow;
+            var changed = turn.Changed;
+            if (turn.ShouldAsk || turn.Done.IsCompleted
+                || (turn.FirstUndelivered is { } first && now - first >= Folga)
+                || now >= deadline)
+            {
+                var said = turn.Take();
+                if (turn.Done.IsCompleted && !turn.HasSaid && ReferenceEquals(_turn, turn)) _turn = null;
+                if (said.Length > 0) return said;
+                if (turn.Done.IsCompleted) return turn.Delivered ? "Pronto." : "Hmm, fiquei sem palavras.";
+                return turn.Waited++ == 0
+                    ? "Hmm, deixa eu pensar nessa... me pergunta 'e aí?' daqui a pouquinho."
+                    : "Ainda tô pensando... pergunta de novo daqui a pouquinho.";
+            }
+            var until = deadline;
+            if (turn.FirstUndelivered is { } f && f + Folga < until) until = f + Folga;
+            var wait = until - now;
+            if (wait > TimeSpan.Zero) await Task.WhenAny(changed, turn.Done, Task.Delay(wait));
+        }
+    }
+
+    private async Task RunTurnAsync(string text, Turn turn)
+    {
+        var sink = new SpeechSink(turn);
+        try
+        {
+            var brain = _brain ??= brains.Create();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+            await brain.HandleAsync(new BrainTurn(text, new Protocol.PimpolhoStatus { State = "alexa" }), sink, timeout.Token);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Pimpolho pela Alexa falhou");
-            return "Minha cabeça deu um nó agora. Tenta de novo daqui a pouco?";
+            turn.Say("Minha cabeça deu um nó agora. Tenta de novo daqui a pouco?");
         }
-        finally
+    }
+
+    /// <summary>Um turno do cérebro: o que ele já falou e ainda não chegou na Echo, e a confirmação pendente.</summary>
+    private sealed class Turn
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _said = [];
+        private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource<bool>? _confirmation;
+        private bool _asked;
+
+        public Task Done { get; set; } = Task.CompletedTask;
+        public bool Delivered { get; private set; }
+        public int Waited { get; set; }
+        public DateTime? FirstUndelivered { get; private set; }
+        public Task Changed { get { lock (_gate) return _changed.Task; } }
+        public bool HasSaid { get { lock (_gate) return _said.Count > 0; } }
+        public bool ShouldAsk { get { lock (_gate) return _confirmation is not null && !_asked; } }
+        public bool AwaitingAnswer { get { lock (_gate) return _confirmation is { Task.IsCompleted: false } && _asked; } }
+
+        public void Say(string text)
         {
-            _turns.Release();
+            lock (_gate)
+            {
+                _said.Add(text);
+                FirstUndelivered ??= DateTime.UtcNow;
+                Pulse();
+            }
+        }
+
+        public Task<bool> Ask(string question)
+        {
+            lock (_gate)
+            {
+                _said.Add(question);
+                _confirmation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _asked = false;
+                Pulse();
+                return _confirmation.Task;
+            }
+        }
+
+        public void Answer(bool yes) => _confirmation?.TrySetResult(yes);
+
+        public string Take()
+        {
+            lock (_gate)
+            {
+                var text = string.Join(" ", _said);
+                if (_said.Count > 0) Delivered = true;
+                _said.Clear();
+                FirstUndelivered = null;
+                if (_confirmation is not null) _asked = true;
+                return text;
+            }
+        }
+
+        private void Pulse()
+        {
+            var old = _changed;
+            _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            old.TrySetResult();
         }
     }
 
@@ -200,25 +328,43 @@ public sealed class AlexaBridge(
     }
 
     /// <summary>Junta o que o cérebro "falaria" no app; o resto (animação, tela) não tem na Echo.</summary>
-    private sealed class SpeechSink : IActionSink
+    private sealed class SpeechSink(Turn turn) : IActionSink
     {
-        private readonly List<string> _said = [];
-
         public Task SendActionAsync(string name, JsonObject args, CancellationToken ct)
         {
-            if (name == "falar" && args["texto"]?.ToString() is { Length: > 0 } fala) _said.Add(fala);
-            else if (name == "mostrar_painel" && args["texto"]?.ToString() is { Length: > 0 } painel) _said.Add(Plain(painel));
+            if (name == "falar" && args["texto"]?.ToString() is { Length: > 0 } fala) turn.Say(fala);
+            else if (name == "mostrar_painel" && args["texto"]?.ToString() is { Length: > 0 } painel) turn.Say(Plain(painel));
             return Task.CompletedTask;
         }
 
-        /// <summary>Confirmar (mandar e-mail, mexer em projeto) só pelo app, vendo na tela.</summary>
-        public Task<bool> RequestConfirmationAsync(string title, string summary, CancellationToken ct)
+        /// <summary>
+        /// Confirmação falada: ele pergunta e o "sim" do dono pela Echo libera. E-mail fica só
+        /// no app, vendo destinatário e texto na tela (falado, qualquer um perto da Echo confirmaria).
+        /// </summary>
+        public async Task<bool> RequestConfirmationAsync(string title, string summary, CancellationToken ct)
         {
-            _said.Add("Isso eu só faço pelo app, pra você conferir na tela antes.");
-            return Task.FromResult(false);
+            if (title.Contains("e-mail", StringComparison.OrdinalIgnoreCase))
+            {
+                turn.Say("E-mail eu só mando pelo app, pra você conferir na tela antes.");
+                return false;
+            }
+            var question = $"{title.TrimEnd('?')}: {Resumo(summary)}? Fala sim ou não.";
+            var answer = turn.Ask(question);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(EsperaConfirmacao);
+            try { return await answer.WaitAsync(limit.Token); }
+            catch (OperationCanceledException) { return false; }
         }
 
-        public string Answer() => _said.Count == 0 ? "Hmm, fiquei sem palavras." : string.Join(" ", _said);
+        /// <summary>O que confirmar, curtinho pra voz: o título do pedido (ou a primeira linha).</summary>
+        private static string Resumo(string summary)
+        {
+            var lines = summary.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var line = lines.FirstOrDefault(l => l.StartsWith("titulo:")) ?? lines.FirstOrDefault() ?? "";
+            var value = line.Contains(':') ? line[(line.IndexOf(':') + 1)..] : line;
+            var clean = Plain(value.Trim().Trim('"'));
+            return clean.Length <= 150 ? clean : clean[..150].TrimEnd() + "...";
+        }
 
         /// <summary>Painel vira fala: sem markdown nem links, e curtinho.</summary>
         private static string Plain(string text)

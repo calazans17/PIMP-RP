@@ -430,3 +430,112 @@ public class AlexaEnderecoTests
         Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PostAsync("/alexa", new StringContent("{}"))).StatusCode);
     }
 }
+
+public class AlexaRapidaTests
+{
+    private sealed class Cerebro(Func<BrainTurn, IActionSink, Task> responder) : IBrainFactory, IBrain
+    {
+        public int Criados { get; private set; }
+        public List<string> Ouvido { get; } = [];
+        public string Name => "falso";
+        public IBrain Create() { Criados++; return this; }
+        public void Reset() { }
+
+        public Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
+        {
+            Ouvido.Add(turn.Text);
+            return responder(turn, sink);
+        }
+    }
+
+    private static Task Fala(IActionSink sink, string texto) =>
+        sink.SendActionAsync("falar", new JsonObject { ["texto"] = texto }, CancellationToken.None);
+
+    private static AlexaBridge Ponte(IBrainFactory cerebro, double espera = 5) =>
+        new(cerebro, new AlexaOptions { SkillId = "x", EsperaSegundos = espera }, NullLogger<AlexaBridge>.Instance);
+
+    private static JsonElement Conversa(string texto) => JsonDocument.Parse(
+        """{"request":{"type":"IntentRequest","intent":{"name":"ConversaIntent","slots":{"texto":{"name":"texto","value":""" + JsonSerializer.Serialize(texto) + "}}}}}").RootElement;
+
+    private static string Ssml(JsonObject r) => r["response"]!["outputSpeech"]!["ssml"]!.ToString();
+
+    [Fact]
+    public async Task Responde_assim_que_ele_fala_sem_esperar_o_resto_do_turno()
+    {
+        var cerebro = new Cerebro(async (_, sink) =>
+        {
+            await Fala(sink, "Tô ótimo!");
+            await Task.Delay(TimeSpan.FromSeconds(4));  // anotando memória, etc.
+        });
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+        var r = await Ponte(cerebro).HandleAsync(Conversa("como você tá"));
+        Assert.Contains("Tô ótimo!", Ssml(r));
+        Assert.True(relogio.Elapsed < TimeSpan.FromSeconds(2.5), $"demorou {relogio.Elapsed}");
+    }
+
+    [Fact]
+    public async Task Abrir_o_pimpolho_ja_acorda_o_cerebro()
+    {
+        var cerebro = new Cerebro((_, _) => Task.CompletedTask);
+        await Ponte(cerebro).HandleAsync(JsonDocument.Parse("""{"request":{"type":"LaunchRequest"}}""").RootElement);
+        for (var i = 0; i < 50 && cerebro.Criados == 0; i++) await Task.Delay(20);
+        Assert.Equal(1, cerebro.Criados);
+    }
+
+    private static Cerebro PedeProjeto(List<bool> respostas) => new(async (turn, sink) =>
+    {
+        await Fala(sink, "Bora!");
+        var ok = await sink.RequestConfirmationAsync("Registrar pedido de projeto?",
+            "titulo: Site da padaria\ndescricao: um site simples", CancellationToken.None);
+        respostas.Add(ok);
+        await Fala(sink, ok ? "Anotado, já pedi pro agente." : "Beleza, deixei quieto.");
+    });
+
+    [Fact]
+    public async Task Confirma_projeto_falando_sim()
+    {
+        var respostas = new List<bool>();
+        var ponte = Ponte(PedeProjeto(respostas));
+        var pergunta = Ssml(await ponte.HandleAsync(Conversa("faz um site pra padaria")));
+        Assert.Contains("Bora!", pergunta);
+        Assert.Contains("Site da padaria", pergunta);
+        Assert.Contains("sim ou não", pergunta);
+
+        var depois = Ssml(await ponte.HandleAsync(Conversa("sim, pode fazer")));
+        Assert.Equal([true], respostas);
+        Assert.Contains("Anotado", depois);
+    }
+
+    [Fact]
+    public async Task Qualquer_outra_resposta_nao_confirma()
+    {
+        var respostas = new List<bool>();
+        var ponte = Ponte(PedeProjeto(respostas));
+        await ponte.HandleAsync(Conversa("faz um site pra padaria"));
+        var depois = Ssml(await ponte.HandleAsync(Conversa("não, espera")));
+        Assert.Equal([false], respostas);
+        Assert.Contains("deixei quieto", depois);
+    }
+
+    [Fact]
+    public async Task Fechar_a_alexa_no_meio_da_confirmacao_e_nao()
+    {
+        var respostas = new List<bool>();
+        var ponte = Ponte(PedeProjeto(respostas));
+        await ponte.HandleAsync(Conversa("faz um site pra padaria"));
+        await ponte.HandleAsync(JsonDocument.Parse("""{"request":{"type":"SessionEndedRequest"}}""").RootElement);
+        for (var i = 0; i < 50 && respostas.Count == 0; i++) await Task.Delay(20);
+        Assert.Equal([false], respostas);
+    }
+
+    [Theory]
+    [InlineData("sim", true)]
+    [InlineData("pode", true)]
+    [InlineData("Pode fazer", true)]
+    [InlineData("confirmo", true)]
+    [InlineData("manda ver", true)]
+    [InlineData("não", false)]
+    [InlineData("sim não espera", false)]
+    [InlineData("o que é isso", false)]
+    public void Entende_o_sim_falado(string frase, bool sim) => Assert.Equal(sim, AlexaBridge.Sim(frase));
+}

@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 16/12/2026 — Pela Alexa eu respondo mais rápido (acordo assim que você me chama e falo assim que penso), e agora dá pra pedir projeto, aplicar mudança e mexer em rotina por lá: eu pergunto e você diz "sim". E-mail continua só pelo app, com você vendo na tela.
+
 - 16/12/2026 — Na Alexa agora eu falo com a minha voz de verdade (a da Thalita), com risadinha e tudo. Pra me dispensar é só dizer "tchau", "sair" ou "chega".
 
 - 16/12/2026 — Agora dá pra falar comigo pela Alexa: "Alexa, abre o Pimpolho" e eu respondo pela Echo, com a mesma cabeça e memória do app. Se eu demorar pra pensar, me pergunta "e aí?" que eu conto. Coisas que precisam de confirmação na tela (tipo mandar e-mail) continuam só pelo app.

@@ -14,6 +14,8 @@ Amazon, não vai pra loja e não precisa de certificação.
 - O Core confere que o pedido é mesmo da Amazon (certificado de `echo-api.amazon.com`,
   assinatura do corpo, horário de até 150 s) e que é da **sua** skill (`ALEXA_SKILL_ID`).
   Sem `ALEXA_SKILL_ID`, o endereço nem existe (404).
+- Rapidez: "abre o Pimpolho" já acorda o cérebro enquanto a Echo diz oi, e a resposta sai
+  assim que ele fala (não espera ele terminar de anotar memória e afins).
 - A Alexa só espera 8 s. Se o Pimpolho demorar mais de ~5 s, ele diz "me pergunta
   'e aí?'" e a resposta fica guardada: na próxima fala ela sai.
 - A voz é a do Pimpolho (Thalita da Azure, com a risadinha): o Core gera a fala em MP3 e
@@ -68,6 +70,8 @@ frase livre.
         { "name": "AMAZON.HelpIntent", "samples": [] },
         { "name": "AMAZON.StopIntent", "samples": ["tchau", "tchau pimpolho", "pode ir", "valeu", "sair", "pode sair", "chega", "fecha o pimpolho"] },
         { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.YesIntent", "samples": [] },
+        { "name": "AMAZON.NoIntent", "samples": [] },
         { "name": "AMAZON.FallbackIntent", "samples": [] }
       ],
       "types": [
