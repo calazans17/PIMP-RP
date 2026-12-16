@@ -18,8 +18,16 @@ public sealed class AlexaBridge(
     AlexaOptions options,
     ILogger<AlexaBridge> logger,
     AlexaAudio? audio = null,
-    Func<string, CancellationToken, Task<byte[]?>>? voz = null)
+    Func<string, CancellationToken, Task<byte[]?>>? voz = null,
+    Func<HttpRequestMessage, Task<HttpResponseMessage>>? enviar = null)
 {
+    /// <summary>Depois disso sem resposta, ele solta um "hmm, deixa eu ver" enquanto pensa.</summary>
+    public static readonly TimeSpan EsperaHmm = TimeSpan.FromSeconds(1.2);
+
+    /// <summary>O que ele fala enquanto pensa (com a voz dele, já gerada no "abre o Pimpolho").</summary>
+    public static readonly IReadOnlyList<string> Hmms = ["Hmm, deixa eu ver...", "Opa, pera aí...", "Hmm..."];
+    private int _hmm;
+
     /// <summary>Quanto a voz da Azure pode levar: a Alexa corta tudo em 8 s.</summary>
     public static readonly TimeSpan EsperaVoz = TimeSpan.FromSeconds(2.5);
 
@@ -33,7 +41,7 @@ public sealed class AlexaBridge(
     /// o resto costuma ser só anotação (memória, emoção); confirmação que chegar depois é
     /// perguntada na próxima fala do dono.
     /// </summary>
-    public static readonly TimeSpan Folga = TimeSpan.FromSeconds(0.5);
+    public static readonly TimeSpan Folga = TimeSpan.FromSeconds(0.3);
 
     /// <summary>Tudo (cérebro + voz) tem que caber nisso: a Alexa desiste em 8 s.</summary>
     public static readonly TimeSpan Limite = TimeSpan.FromSeconds(7.2);
@@ -48,6 +56,7 @@ public sealed class AlexaBridge(
     public async Task<JsonObject> HandleAsync(JsonElement root, string? endereco = null)
     {
         var relogio = System.Diagnostics.Stopwatch.StartNew();
+        if (!string.IsNullOrWhiteSpace(endereco)) _baseUrl = endereco.TrimEnd('/');
         var limite = DateTime.UtcNow + Limite;
         Task<JsonObject> SpeakAsync(string text, bool keepOpen, string? endereco) => this.SpeakAsync(text, keepOpen, endereco, limite);
         var request = root.GetProperty("request");
@@ -65,21 +74,25 @@ public sealed class AlexaBridge(
                 var name = intent.GetProperty("name").GetString();
                 switch (name)
                 {
-                    case "AMAZON.StopIntent" or "AMAZON.CancelIntent" or "AMAZON.NoIntent":
-                        // "Não" no meio de uma confirmação é resposta, não despedida.
-                        if (name == "AMAZON.NoIntent" && _turn?.AwaitingAnswer == true)
-                            return await SpeakAsync(await AskAsync("não"), true, endereco);
+                    case "AMAZON.StopIntent":
                         _turn?.Answer(false);
                         return await SpeakAsync(Tchau, false, endereco);
-                    case "AMAZON.YesIntent" when _turn?.AwaitingAnswer == true:
-                        return await SpeakAsync(await AskAsync("sim"), true, endereco);
+                    case "AMAZON.CancelIntent":
+                        // "Cancela", "esquece", "deixa pra lá": no meio do papo é desistir do assunto, não ir embora.
+                        if (_turn?.AwaitingAnswer == true) return await SpeakAsync(await AskAsync("não"), true, endereco);
+                        return await SpeakAsync("Beleza, deixa pra lá. Quer falar de outra coisa?", true, endereco);
+                    case "AMAZON.YesIntent" or "AMAZON.NoIntent":
+                        // "Sim"/"não" é resposta: da confirmação ou de uma pergunta dele na conversa.
+                        return await SpeakAsync(await AskAsync(name == "AMAZON.YesIntent" ? "sim" : "não"), true, endereco);
                     case "AMAZON.HelpIntent":
                         return await SpeakAsync("É só falar comigo normal, do jeito que você fala no app. Pra sair, diz tchau.", true, endereco);
                     case "ConversaIntent":
                         var text = Slot(intent, "texto");
                         if (string.IsNullOrWhiteSpace(text)) return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
                         if (Saindo(text) && _turn?.AwaitingAnswer != true) return await SpeakAsync(Tchau, false, endereco);
-                        var resposta = await AskAsync(text);
+                        var pensando = AskAsync(text);
+                        if (await Task.WhenAny(pensando, Task.Delay(EsperaHmm)) != pensando) _ = HmmAsync(root);
+                        var resposta = await pensando;
                         var pronto = await SpeakAsync(resposta, true, endereco);
                         logger.LogInformation("Alexa ouviu \"{Texto}\" e respondeu em {Ms} ms: \"{Resposta}\"",
                             text, relogio.ElapsedMilliseconds, resposta);
@@ -114,16 +127,78 @@ public sealed class AlexaBridge(
             try { _brain = brains.Create(); }
             catch (Exception ex) { logger.LogWarning(ex, "Não consegui acordar o cérebro pra Alexa"); }
         });
+        _ = Task.Run(PrepararHmmsAsync);
     }
 
     private const string Tchau = "Tchau! Tô por aqui.";
+
+    private async Task PrepararHmmsAsync()
+    {
+        if (audio is null || voz is null) return;
+        foreach (var hmm in Hmms)
+        {
+            if (audio.JaTem(hmm) is not null) continue;
+            try
+            {
+                using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                if (await voz(hmm, limite.Token) is { } mp3) audio.Guardar(hmm, mp3);
+            }
+            catch (Exception ex) { logger.LogDebug(ex, "Hmm da Alexa não ficou pronto"); }
+        }
+    }
+
+    /// <summary>
+    /// Resposta progressiva da Alexa: enquanto o cérebro pensa, a Echo já toca um "hmm, deixa eu
+    /// ver" com a voz dele (a espera parece bem menor). Só com o áudio dele pronto: com a voz da
+    /// Alexa no meio ficava estranho. Se falhar, ninguém percebe.
+    /// </summary>
+    private async Task HmmAsync(JsonElement root)
+    {
+        try
+        {
+            if (enviar is null || audio is null) return;
+            var system = root.GetProperty("context").GetProperty("System");
+            var endpoint = system.GetProperty("apiEndpoint").GetString();
+            var token = system.GetProperty("apiAccessToken").GetString();
+            var requestId = root.GetProperty("request").GetProperty("requestId").GetString();
+            var hmm = Hmms[_hmm++ % Hmms.Count];
+            if (endpoint is null || token is null || requestId is null || audio.JaTem(hmm) is not { } id || _baseUrl is null)
+            {
+                _ = Task.Run(PrepararHmmsAsync);
+                return;
+            }
+            var corpo = new JsonObject
+            {
+                ["header"] = new JsonObject { ["requestId"] = requestId },
+                ["directive"] = new JsonObject
+                {
+                    ["type"] = "VoicePlayer.Speak",
+                    ["speech"] = $"<speak><audio src=\"{_baseUrl}/alexa/audio/{id}.mp3\"/></speak>",
+                },
+            };
+            using var pedido = new HttpRequestMessage(HttpMethod.Post, endpoint.TrimEnd('/') + "/v1/directives")
+            {
+                Content = new StringContent(corpo.ToJsonString(), System.Text.Encoding.UTF8, "application/json"),
+            };
+            pedido.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var resposta = await enviar(pedido);
+            if (!resposta.IsSuccessStatusCode)
+                logger.LogInformation("Hmm da Alexa recusado: {Status}", (int)resposta.StatusCode);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            logger.LogDebug(ex, "Hmm da Alexa falhou");
+        }
+    }
+
+    private string? _baseUrl;
 
     /// <summary>
     /// "Sair", "tchau", "chega": a frase livre pode engolir o pedido de sair antes da Alexa
     /// reconhecer o "pare" dela, então a gente mesmo fecha.
     /// </summary>
     public static bool Saindo(string text) => Regex.IsMatch(text.Trim().ToLowerInvariant(),
-        @"^(?:(?:tchau|sair|sai|pode sair|chega|valeu|fecha|fechar|desliga|parar|pare|para|encerrar|encerra|tchauzinho|falou)(?:\s+(?:pimpolho|o pimpolho|por hoje|obrigado|obrigada))?|sai do pimpolho|fecha o pimpolho)[.!]*$");
+        @"^(?:(?:tchau|sair|sai|pode sair|chega|fecha|fechar|desliga|parar|pare|para|encerrar|encerra|tchauzinho)(?:\s+(?:pimpolho|o pimpolho|por hoje|obrigado|obrigada))?|sai do pimpolho|fecha o pimpolho)[.!]*$");
 
     /// <summary>"Sim", "pode", "manda ver"... Qualquer outra coisa (ou um "não" no meio) é não.</summary>
     public static bool Sim(string text)

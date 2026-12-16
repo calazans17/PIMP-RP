@@ -108,7 +108,8 @@ builder.Services.AddSingleton(sp =>
         ? (texto, ct) => azure.SynthesizeAsync(texto, AzureTextToSpeech.Mp3Format, ct)
         : null;
     return new AlexaBridge(sp.GetRequiredService<IBrainFactory>(), alexaOptions,
-        sp.GetRequiredService<ILogger<AlexaBridge>>(), sp.GetRequiredService<AlexaAudio>(), voz);
+        sp.GetRequiredService<ILogger<AlexaBridge>>(), sp.GetRequiredService<AlexaAudio>(), voz,
+        new HttpClient { Timeout = TimeSpan.FromSeconds(5) }.SendAsync);
 });
 
 // Log recente na memória, pro /admin/logs (diagnóstico sem precisar abrir o terminal da VM).

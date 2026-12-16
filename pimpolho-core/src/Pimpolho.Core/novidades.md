@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 16/12/2026 — Na Alexa não sumo mais à toa: "valeu", "deixa pra lá", "sim" e "não" agora são conversa (antes eu ia embora). E quando preciso pensar, solto um "hmm, deixa eu ver" na hora, com a minha voz.
+
 - 16/12/2026 — Comando /logs no app: mostro o log do servidor num painel (ex.: /logs alexa), pra ver o que aconteceu sem precisar abrir a VM.
 
 - 16/12/2026 — Pela Alexa eu respondo mais rápido (acordo assim que você me chama e falo assim que penso), e agora dá pra pedir projeto, aplicar mudança e mexer em rotina por lá: eu pergunto e você diz "sim". E-mail continua só pelo app, com você vendo na tela.

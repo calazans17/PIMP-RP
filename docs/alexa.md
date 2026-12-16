@@ -24,6 +24,9 @@ Amazon, não vai pra loja e não precisa de certificação.
 - A voz é a do Pimpolho (Thalita da Azure, com a risadinha): o Core gera a fala em MP3 e
   a Echo busca em `/alexa/audio/<nome-aleatório>.mp3` (some em 10 min). Se a Azure falhar
   ou demorar mais de 2,5 s, aquela resposta sai com a voz da própria Alexa.
+- Enquanto pensa (mais de ~1 s), ele já solta um "hmm, deixa eu ver" com a voz dele
+  (resposta progressiva da Alexa), e a resposta vem logo atrás.
+- "Valeu", "cancela", "deixa pra lá", "sim" e "não" são conversa, não despedida.
 - Pra sair: "tchau", "sair", "chega", "pode sair", "fecha o pimpolho" (ou o "Alexa, para"
   de sempre). Ficar quieto também fecha: ele pergunta "mais alguma coisa?" e, sem resposta,
   encerra.

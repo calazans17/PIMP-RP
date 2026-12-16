@@ -348,6 +348,8 @@ public class AlexaVozDoPimpolhoTests
     [InlineData("para de falar disso", false)]
     [InlineData("sair pra comer onde", false)]
     [InlineData("como você tá", false)]
+    [InlineData("valeu", false)]
+    [InlineData("falou", false)]
     public void Reconhece_quando_o_dono_quer_sair(string frase, bool sai) =>
         Assert.Equal(sai, AlexaBridge.Saindo(frase));
 
@@ -779,5 +781,95 @@ public class AlexaPontaAPontaTests
 
         var fim = await Mandar(client, $$"""{"type":"SessionEndedRequest","timestamp":{{Agora()}},"reason":"USER_INITIATED"}""");
         Assert.Empty(fim["response"]!.AsObject());
+    }
+}
+
+public class AlexaSemSumirTests
+{
+    private sealed class Cerebro(Func<BrainTurn, IActionSink, Task> responder) : IBrainFactory, IBrain
+    {
+        public List<string> Ouvido { get; } = [];
+        public string Name => "falso";
+        public IBrain Create() => this;
+        public void Reset() { }
+
+        public Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
+        {
+            Ouvido.Add(turn.Text);
+            return responder(turn, sink);
+        }
+    }
+
+    private static Task Fala(IActionSink sink, string texto) =>
+        sink.SendActionAsync("falar", new JsonObject { ["texto"] = texto }, CancellationToken.None);
+
+    private static JsonElement Intent(string nome) => JsonDocument.Parse(
+        "{\"request\":{\"type\":\"IntentRequest\",\"intent\":{\"name\":" + JsonSerializer.Serialize(nome) + "}}}").RootElement;
+
+    private static JsonElement Conversa(string texto) => JsonDocument.Parse(
+        """{"context":{"System":{"apiEndpoint":"https://api.amazonalexa.com","apiAccessToken":"tok"}},"request":{"type":"IntentRequest","requestId":"req-1","intent":{"name":"ConversaIntent","slots":{"texto":{"name":"texto","value":""" + JsonSerializer.Serialize(texto) + "}}}}}").RootElement;
+
+    private static bool Fica(JsonObject r) => !r["response"]!["shouldEndSession"]!.GetValue<bool>();
+    private static string Ssml(JsonObject r) => r["response"]!["outputSpeech"]!["ssml"]!.ToString();
+
+    [Fact]
+    public async Task Cancela_no_meio_do_papo_nao_vai_embora()
+    {
+        var ponte = new AlexaBridge(new Cerebro((_, _) => Task.CompletedTask), new AlexaOptions(), NullLogger<AlexaBridge>.Instance);
+        var r = await ponte.HandleAsync(Intent("AMAZON.CancelIntent"));
+        Assert.True(Fica(r));
+        Assert.Contains("deixa pra lá", Ssml(r));
+    }
+
+    [Fact]
+    public async Task Sim_e_nao_fora_de_confirmacao_viram_conversa()
+    {
+        var cerebro = new Cerebro((turn, sink) => Fala(sink, turn.Text == "sim" ? "Então bora!" : "Tranquilo."));
+        var ponte = new AlexaBridge(cerebro, new AlexaOptions(), NullLogger<AlexaBridge>.Instance);
+        var sim = await ponte.HandleAsync(Intent("AMAZON.YesIntent"));
+        Assert.Contains("Então bora!", Ssml(sim));
+        Assert.True(Fica(sim));
+        var nao = await ponte.HandleAsync(Intent("AMAZON.NoIntent"));
+        Assert.Contains("Tranquilo.", Ssml(nao));
+        Assert.True(Fica(nao));
+        Assert.Equal(["sim", "não"], cerebro.Ouvido);
+    }
+
+    [Fact]
+    public async Task Pensando_demorado_solta_um_hmm_com_a_voz_dele()
+    {
+        var pedidos = new List<(string Url, string Corpo, string? Auth)>();
+        var audio = new AlexaAudio();
+        var cerebro = new Cerebro(async (_, sink) => { await Task.Delay(1800); await Fala(sink, "Achei!"); });
+        var ponte = new AlexaBridge(cerebro, new AlexaOptions { EsperaSegundos = 5 }, NullLogger<AlexaBridge>.Instance, audio,
+            (texto, _) => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(texto)),
+            async req =>
+            {
+                pedidos.Add((req.RequestUri!.ToString(), await req.Content!.ReadAsStringAsync(), req.Headers.Authorization?.ToString()));
+                return new HttpResponseMessage(System.Net.HttpStatusCode.NoContent);
+            });
+        await ponte.HandleAsync(JsonDocument.Parse("""{"request":{"type":"LaunchRequest"}}""").RootElement, "https://pimpolho.exemplo");
+        for (var i = 0; i < 50 && AlexaBridge.Hmms.Any(h => audio.JaTem(h) is null); i++) await Task.Delay(20);
+
+        var r = await ponte.HandleAsync(Conversa("pesquisa uma coisa"), "https://pimpolho.exemplo");
+        Assert.Contains("<audio", Ssml(r));
+        var hmm = Assert.Single(pedidos);
+        Assert.Equal("https://api.amazonalexa.com/v1/directives", hmm.Url);
+        Assert.Equal("Bearer tok", hmm.Auth);
+        Assert.Contains("VoicePlayer.Speak", hmm.Corpo);
+        Assert.Contains("req-1", hmm.Corpo);
+        Assert.Contains("https://pimpolho.exemplo/alexa/audio/", hmm.Corpo);
+    }
+
+    [Fact]
+    public async Task Resposta_rapida_nao_tem_hmm()
+    {
+        var pedidos = 0;
+        var cerebro = new Cerebro((_, sink) => Fala(sink, "Oi!"));
+        var ponte = new AlexaBridge(cerebro, new AlexaOptions(), NullLogger<AlexaBridge>.Instance, new AlexaAudio(),
+            (texto, _) => Task.FromResult<byte[]?>([1]),
+            _ => { pedidos++; return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NoContent)); });
+        await ponte.HandleAsync(Conversa("oi"), "https://pimpolho.exemplo");
+        Assert.Equal(0, pedidos);
     }
 }
