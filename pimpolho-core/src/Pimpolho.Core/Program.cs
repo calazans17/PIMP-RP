@@ -3,6 +3,7 @@ using Pimpolho.Core;
 using Pimpolho.Core.Agent;
 using Pimpolho.Core.Alexa;
 using Pimpolho.Core.Brain;
+using Pimpolho.Core.Diagnostico;
 using Pimpolho.Core.Protocol;
 using Pimpolho.Core.Safety;
 using Pimpolho.Core.Sessions;
@@ -110,6 +111,10 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<ILogger<AlexaBridge>>(), sp.GetRequiredService<AlexaAudio>(), voz);
 });
 
+// Log recente na memória, pro /admin/logs (diagnóstico sem precisar abrir o terminal da VM).
+var logRecente = new LogRecente();
+builder.Logging.AddProvider(new LogRecenteProvider(logRecente));
+builder.Services.AddSingleton(logRecente);
 var app = builder.Build();
 
 // Teste da voz (CI e PC de casa): fala 3 frases e mostra quanto demorou cada uma.
@@ -188,6 +193,12 @@ app.MapPost("/alexa", async (HttpContext context, AlexaVerifier verifier, AlexaB
         : alexaOptions.EnderecoPublico;
     return Results.Json(await alexa.HandleAsync(json.RootElement, endereco));
 });
+
+// Últimas linhas do log, com a mesma senha do app (Authorization: Bearer ...). Ex.: /admin/logs?filtro=alexa|azure
+app.MapGet("/admin/logs", (HttpContext context, LogRecente log, string? filtro, int? linhas) =>
+    !LogRecente.Autorizado(options.Token, context.Request.Headers.Authorization.FirstOrDefault())
+        ? Results.NotFound()
+        : Results.Text(string.Join("\n", log.Ultimas(linhas ?? 200, filtro)) + "\n", "text/plain; charset=utf-8"));
 
 // A fala em MP3 que a Echo busca (nome aleatório, some em minutos).
 app.MapGet("/alexa/audio/{id}.mp3", (string id, AlexaAudio audio) =>
