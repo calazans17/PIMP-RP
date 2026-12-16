@@ -55,6 +55,7 @@ public sealed class AlexaBridge(
         switch (type)
         {
             case "LaunchRequest":
+                logger.LogInformation("Alexa abriu o Pimpolho");
                 Warmup();
                 if (_turn is { } antes && antes.HasSaid) return await SpeakAsync(await AskAsync("e aí"), true, endereco);
                 return await SpeakAsync("Oi! Pode falar.", true, endereco);
@@ -92,6 +93,11 @@ public sealed class AlexaBridge(
 
             default:
                 // SessionEndedRequest e afins: a Alexa só quer um ok. Confirmação sem resposta = não.
+                // O motivo vai pro log: se a Echo recusou a resposta, aqui vem o porquê (error.message).
+                logger.LogInformation("Alexa fechou o Pimpolho ({Tipo}): motivo {Motivo}, erro {Erro}",
+                    type,
+                    request.TryGetProperty("reason", out var motivo) ? motivo.ToString() : "-",
+                    request.TryGetProperty("error", out var erro) ? erro.ToString() : "-");
                 _turn?.Answer(false);
                 return new JsonObject { ["version"] = "1.0", ["response"] = new JsonObject() };
         }
