@@ -84,7 +84,10 @@ public sealed class AlexaBridge(
                             text, relogio.ElapsedMilliseconds, resposta);
                         return pronto;
                     default:
-                        return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
+                        // FallbackIntent: a Alexa não entregou a frase. Fica aberto (em vez de devolver pra Alexa)
+                        // e deixa no log, pra saber se o modelo da skill precisa de mais exemplos.
+                        logger.LogInformation("Alexa não entregou a frase pro Pimpolho ({Intent})", name);
+                        return await SpeakAsync("Não peguei direito. Fala de novo, de outro jeito?", true, endereco);
                 }
 
             default:

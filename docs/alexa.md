@@ -56,8 +56,11 @@ Pra usar a voz da Alexa em vez da do Pimpolho: `Alexa__VozDoPimpolho=false` no `
 ## Modelo de interação (cola no JSON Editor)
 
 O `texto` pega qualquer frase: os exemplos variados só ensinam a Alexa que ali cabe
-frase livre. De propósito **não tem** `AMAZON.FallbackIntent`: com ele, a Alexa joga fora
-(sem o texto) toda frase que acha "fora do assunto", e o Pimpolho só ouviria "não entendi".
+frase livre. As várias frases de exemplo ("me fala {texto}", "como {texto}"...) ensinam a Alexa que
+qualquer coisa dita com o Pimpolho aberto é pra ele. Sem elas, a Alexa (principalmente a
+Alexa+) achava que a frase não era com a skill, fechava o Pimpolho e respondia ela mesma.
+O `AMAZON.FallbackIntent` com sensibilidade baixa fica de rede de segurança: se ela ainda
+assim não souber, cai nele, e o Pimpolho pede pra repetir em vez de sumir.
 
 Dá pra falar direto, sem abrir antes: "Alexa, pede pro Pimpolho trocar o chapéu" ou
 "Alexa, pergunta pro Pimpolho como tá o tempo".
@@ -67,43 +70,298 @@ Dá pra falar direto, sem abrir antes: "Alexa, pede pro Pimpolho trocar o chapé
   "interactionModel": {
     "languageModel": {
       "invocationName": "pimpolho",
+      "modelConfiguration": {
+        "fallbackIntentSensitivity": {
+          "level": "LOW"
+        }
+      },
       "intents": [
         {
           "name": "ConversaIntent",
-          "slots": [{ "name": "texto", "type": "FRASE_LIVRE" }],
-          "samples": ["{texto}"]
+          "slots": [
+            {
+              "name": "texto",
+              "type": "FRASE_LIVRE"
+            }
+          ],
+          "samples": [
+            "{texto}",
+            "eu quero {texto}",
+            "eu queria {texto}",
+            "me fala {texto}",
+            "me conta {texto}",
+            "me diz {texto}",
+            "me ajuda {texto}",
+            "me explica {texto}",
+            "o que {texto}",
+            "como {texto}",
+            "quem {texto}",
+            "qual {texto}",
+            "quais {texto}",
+            "quando {texto}",
+            "onde {texto}",
+            "por que {texto}",
+            "quanto {texto}",
+            "você {texto}",
+            "eu {texto}",
+            "tô {texto}",
+            "estou {texto}",
+            "faz {texto}",
+            "cria {texto}",
+            "pesquisa {texto}",
+            "procura {texto}",
+            "lembra {texto}",
+            "troca {texto}",
+            "tem {texto}",
+            "vamos {texto}",
+            "bora {texto}",
+            "sabe {texto}",
+            "olha {texto}",
+            "escuta {texto}",
+            "pimpolho {texto}"
+          ]
         },
-        { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": ["tchau", "tchau pimpolho", "pode ir", "valeu", "sair", "pode sair", "chega", "fecha o pimpolho"] },
-        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
-        { "name": "AMAZON.YesIntent", "samples": [] },
-        { "name": "AMAZON.NoIntent", "samples": [] }
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": [
+            "tchau",
+            "tchau pimpolho",
+            "pode ir",
+            "sair",
+            "pode sair",
+            "chega",
+            "fecha o pimpolho"
+          ]
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
       ],
       "types": [
         {
           "name": "FRASE_LIVRE",
           "values": [
-            { "name": { "value": "e aí" } },
-            { "name": { "value": "como tá o tempo hoje" } },
-            { "name": { "value": "me conta uma piada" } },
-            { "name": { "value": "o que eu tenho pra fazer amanhã" } },
-            { "name": { "value": "lembra que eu gosto de café sem açúcar" } },
-            { "name": { "value": "troca o seu chapéu" } },
-            { "name": { "value": "você tá bem" } },
-            { "name": { "value": "quanto é sete vezes oito" } },
-            { "name": { "value": "me ajuda a escolher um filme pra hoje à noite" } },
-            { "name": { "value": "qual a capital da austrália" } },
-            { "name": { "value": "tenho algum e-mail novo" } },
-            { "name": { "value": "me explica como funciona um buraco negro" } },
-            { "name": { "value": "boa noite" } },
-            { "name": { "value": "oi" } },
-            { "name": { "value": "o que você acha de pizza de abacaxi" } },
-            { "name": { "value": "me lembra de tirar o lixo às oito" } },
-            { "name": { "value": "fala alguma coisa engraçada" } },
-            { "name": { "value": "qual foi a última coisa que eu te pedi" } },
-            { "name": { "value": "como ficou o projeto" } },
-            { "name": { "value": "eu tô cansado hoje" } }
+            {
+              "name": {
+                "value": "e aí"
+              }
+            },
+            {
+              "name": {
+                "value": "como tá o tempo hoje"
+              }
+            },
+            {
+              "name": {
+                "value": "me conta uma piada"
+              }
+            },
+            {
+              "name": {
+                "value": "o que eu tenho pra fazer amanhã"
+              }
+            },
+            {
+              "name": {
+                "value": "lembra que eu gosto de café sem açúcar"
+              }
+            },
+            {
+              "name": {
+                "value": "troca o seu chapéu"
+              }
+            },
+            {
+              "name": {
+                "value": "você tá bem"
+              }
+            },
+            {
+              "name": {
+                "value": "quanto é sete vezes oito"
+              }
+            },
+            {
+              "name": {
+                "value": "me ajuda a escolher um filme pra hoje à noite"
+              }
+            },
+            {
+              "name": {
+                "value": "qual a capital da austrália"
+              }
+            },
+            {
+              "name": {
+                "value": "tenho algum e-mail novo"
+              }
+            },
+            {
+              "name": {
+                "value": "me explica como funciona um buraco negro"
+              }
+            },
+            {
+              "name": {
+                "value": "boa noite"
+              }
+            },
+            {
+              "name": {
+                "value": "oi"
+              }
+            },
+            {
+              "name": {
+                "value": "o que você acha de pizza de abacaxi"
+              }
+            },
+            {
+              "name": {
+                "value": "fala alguma coisa engraçada"
+              }
+            },
+            {
+              "name": {
+                "value": "qual foi a última coisa que eu te pedi"
+              }
+            },
+            {
+              "name": {
+                "value": "como ficou o projeto"
+              }
+            },
+            {
+              "name": {
+                "value": "eu tô cansado hoje"
+              }
+            },
+            {
+              "name": {
+                "value": "cria um site pra minha barbearia com horários e botão do whatsapp"
+              }
+            },
+            {
+              "name": {
+                "value": "pesquisa vagas de desenvolvedor ponto net em belo horizonte"
+              }
+            },
+            {
+              "name": {
+                "value": "tudo bem com você"
+              }
+            },
+            {
+              "name": {
+                "value": "o que você fez hoje"
+              }
+            },
+            {
+              "name": {
+                "value": "me dá uma ideia de presente pra minha namorada"
+              }
+            },
+            {
+              "name": {
+                "value": "quanto tá o dólar agora"
+              }
+            },
+            {
+              "name": {
+                "value": "quem ganhou o jogo do cruzeiro ontem"
+              }
+            },
+            {
+              "name": {
+                "value": "me ajuda a planejar minha semana de estudos"
+              }
+            },
+            {
+              "name": {
+                "value": "conta uma história curtinha"
+              }
+            },
+            {
+              "name": {
+                "value": "eu tô meio triste"
+              }
+            },
+            {
+              "name": {
+                "value": "que dia é hoje"
+              }
+            },
+            {
+              "name": {
+                "value": "qual o resultado do meu último projeto"
+              }
+            },
+            {
+              "name": {
+                "value": "me dá uma dica de série boa"
+              }
+            },
+            {
+              "name": {
+                "value": "explica o que é inteligência artificial de um jeito simples"
+              }
+            },
+            {
+              "name": {
+                "value": "pimpolho"
+              }
+            },
+            {
+              "name": {
+                "value": "bom dia"
+              }
+            },
+            {
+              "name": {
+                "value": "valeu pela ajuda"
+              }
+            },
+            {
+              "name": {
+                "value": "o que tem de novo em você"
+              }
+            },
+            {
+              "name": {
+                "value": "me lembra o que eu te contei ontem"
+              }
+            },
+            {
+              "name": {
+                "value": "fala comigo"
+              }
+            },
+            {
+              "name": {
+                "value": "quero conversar"
+              }
+            }
           ]
         }
       ]
