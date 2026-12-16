@@ -1,6 +1,7 @@
 using Anthropic;
 using Pimpolho.Core;
 using Pimpolho.Core.Agent;
+using Pimpolho.Core.Alexa;
 using Pimpolho.Core.Brain;
 using Pimpolho.Core.Protocol;
 using Pimpolho.Core.Safety;
@@ -89,6 +90,12 @@ builder.Services.AddSingleton(sp => new SubscriptionMind(
 builder.Services.AddSingleton<ToolExecutor>();
 builder.Services.AddSingleton<OfflineBrainFactory>();
 builder.Services.AddSingleton<IBrainFactory>(sp => BrainSelection.Choose(sp, options));
+var alexaOptions = builder.Configuration.GetSection("Alexa").Get<AlexaOptions>() ?? new AlexaOptions();
+if (string.IsNullOrWhiteSpace(alexaOptions.SkillId))
+    alexaOptions.SkillId = Environment.GetEnvironmentVariable("ALEXA_SKILL_ID") ?? "";
+builder.Services.AddSingleton(alexaOptions);
+builder.Services.AddSingleton(sp => new AlexaVerifier(alexaOptions, AlexaVerifier.HttpFetcher(new HttpClient())));
+builder.Services.AddSingleton<AlexaBridge>();
 
 var app = builder.Build();
 
@@ -145,6 +152,25 @@ app.Lifetime.ApplicationStarted.Register(() =>
     if (voz.Ready) _ = Task.Run(() => voz.SynthesizeAsync("Oi.", CancellationToken.None));
 });
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+
+// Pimpolho pela Echo (skill privada do dono). Só responde a pedido assinado pela Amazon
+// e da skill configurada (ALEXA_SKILL_ID); sem o id, o endereço nem existe.
+app.MapPost("/alexa", async (HttpContext context, AlexaVerifier verifier, AlexaBridge alexa, ILoggerFactory loggers) =>
+{
+    if (string.IsNullOrWhiteSpace(alexaOptions.SkillId)) return Results.NotFound();
+    using var buffer = new MemoryStream();
+    await context.Request.Body.CopyToAsync(buffer);
+    var body = buffer.ToArray();
+    var problem = await verifier.CheckAsync(context.Request.Headers["SignatureCertChainUrl"],
+        context.Request.Headers["Signature-256"].FirstOrDefault() ?? context.Request.Headers["Signature"].FirstOrDefault(), body);
+    if (problem is not null)
+    {
+        loggers.CreateLogger("Alexa").LogWarning("Pedido da Alexa recusado: {Problem}", problem);
+        return Results.BadRequest();
+    }
+    using var json = System.Text.Json.JsonDocument.Parse(body);
+    return Results.Json(await alexa.HandleAsync(json.RootElement));
+});
 
 app.MapGet("/health", (IBrainFactory brain, SpendGuard spend, AgentOptions agent, SessionHub hub, ISpeechToText stt,
     ITextToSpeech tts) => Results.Ok(new
