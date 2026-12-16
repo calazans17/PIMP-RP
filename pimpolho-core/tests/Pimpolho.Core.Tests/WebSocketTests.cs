@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Pimpolho.Core.Tests;
 
@@ -84,6 +85,20 @@ public class WebSocketTests : IClassFixture<WebSocketTests.Factory>, IDisposable
         var actions = msgs.Where(m => m["type"]!.GetValue<string>() == "action").ToList();
         Assert.Contains(actions, a => a["name"]!.GetValue<string>() == "falar");
         Assert.All(msgs, m => Assert.Equal("u1", m["reply_to"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Comando_logs_mostra_o_log_do_servidor_num_painel()
+    {
+        _factory.Services.GetRequiredService<Pimpolho.Core.Diagnostico.LogRecente>().Add("Alexa abriu o Pimpolho");
+        await Receive(); // welcome
+        await Send(new { type = "hello", token = "segredo", client = "teste" });
+        await Send(new { type = "user_message", id = "l1", text = "/logs alexa" });
+
+        var msgs = await ReceiveUntilDone();
+        var painel = msgs.Single(m => m["type"]!.GetValue<string>() == "action" && m["name"]!.GetValue<string>() == "mostrar_painel");
+        Assert.Contains("Alexa abriu o Pimpolho", painel["args"]!["texto"]!.GetValue<string>());
+        Assert.DoesNotContain(msgs, m => m["name"]?.GetValue<string>() == "falar");  // não passou pelo cérebro
     }
 
     [Fact]

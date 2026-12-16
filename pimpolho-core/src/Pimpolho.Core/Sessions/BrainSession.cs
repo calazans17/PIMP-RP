@@ -17,7 +17,7 @@ namespace Pimpolho.Core.Sessions;
 public sealed class BrainSession(
     WebSocket socket, IBrain brain, PimpolhoOptions options, ILogger logger,
     ISpeechToText? stt = null, SpeechOptions? speech = null, ITextToSpeech? tts = null, Timings? timings = null,
-    MemoryStore? memory = null, IStreamingSpeechToText? streaming = null)
+    MemoryStore? memory = null, IStreamingSpeechToText? streaming = null, Diagnostico.LogRecente? log = null)
     : IActionSink
 {
     /// <summary>Falas chegando em pedaços (audio_stream), pelo id da fala.</summary>
@@ -122,6 +122,20 @@ public sealed class BrainSession(
 
     private Task RunTurnAsync(InboundMessage msg, CancellationToken ct) => RunExclusiveAsync(msg, async () =>
     {
+        if (log is not null && msg.Text!.TrimStart().StartsWith("/logs", StringComparison.OrdinalIgnoreCase))
+        {
+            // "/logs alexa": o log do servidor na tela do celular, sem abrir o terminal da VM.
+            // Só chega aqui quem já entrou com a senha do app.
+            var filtro = msg.Text.TrimStart()[5..].Trim();
+            var linhas = log.Ultimas(40, filtro == "" ? null : filtro);
+            await SendActionAsync("mostrar_painel", new JsonObject
+            {
+                ["titulo"] = filtro == "" ? "Log do servidor" : $"Log do servidor: {filtro}",
+                ["texto"] = linhas.Count == 0 ? "Nada no log com isso ainda." : string.Join("\n", linhas),
+            }, ct);
+            await SendAsync(OutboundMessage.Done(msg.Id), ct);
+            return;
+        }
         await brain.HandleAsync(new BrainTurn(msg.Text!, msg.Status), this, ct);
         await SendAsync(OutboundMessage.Done(msg.Id), ct);
     }, ct);

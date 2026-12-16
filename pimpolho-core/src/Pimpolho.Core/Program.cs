@@ -235,7 +235,8 @@ app.Map("/ws", async (HttpContext context, IBrainFactory brains, SessionHub hub,
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
     var session = new BrainSession(socket, brains.Create(), options, loggers.CreateLogger<BrainSession>(), stt, speech, tts, timings,
         context.RequestServices.GetRequiredService<MemoryStore>(),
-        context.RequestServices.GetRequiredService<IStreamingSpeechToText>());
+        context.RequestServices.GetRequiredService<IStreamingSpeechToText>(),
+        context.RequestServices.GetRequiredService<LogRecente>());
     var id = hub.Add(session);
     try
     {

@@ -674,12 +674,18 @@ func _run_command(text: String) -> void:
 				return
 			var list := alarm_clock.describe().replace("; ", "\n")
 			show_panel("Alarmes", list if list != "" else "Nenhum alarme, timer ou lembrete marcado.")
+		"/logs":
+			# O log do servidor aparece num painel (ex.: /logs alexa): dá pra ver o que houve sem abrir a VM.
+			if brain_client.is_connected_to_core():
+				brain_client.send_user_message(text, _status())
+			else:
+				show_speech("Tô sem servidor agora, não consigo ver o log.", 3.0)
 		"/debug":
 			if hud != null:
 				hud.visible = not hud.visible
 				show_speech("Painel de debug %s." % ("ligado" if hud.visible else "desligado"), 2.0)
 		_:
-			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/voz bip on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/reset\n/debug")
+			show_panel("Comandos", "/core ws://IP:5080/ws [token]\n/reserva wss://... [token]\n/servidor auto | pc | nuvem\n/voz on | off\n/voz robo on | off\n/voz bip on | off\n/versao\n/ouvir on | off\n/tela auto | vertical | horizontal\n/timer MINUTOS [texto]\n/alarmes [cancelar]\n/logs [filtro, ex: alexa]\n/reset\n/debug")
 
 # ---------------------------------------------------------------------------
 # Alarmes, timers e lembretes

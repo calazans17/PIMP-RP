@@ -647,6 +647,8 @@ func _test_voice() -> void:
 	_check("/voz off desliga a voz", not voice.enabled)
 	chat._run_command("/voz on")
 	_check("/voz on liga de novo", voice.enabled)
+	chat._run_command("/logs alexa")
+	_check("/logs sem servidor avisa em vez de mandar", chat._bubble_label.text.contains("sem servidor"))
 
 	# Atualizador (pacote .pck sem reinstalar o APK).
 	var upd = get_node("/root/Atualizador")
