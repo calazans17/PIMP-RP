@@ -50,5 +50,5 @@ if [ "${1:-}" != "--sem-atualizar" ]; then
 fi
 echo
 echo "Pronto! A atualização automática tá ligada (a cada 5 min)."
-echo "Próxima: $(systemctl list-timers pimpolho-atualizar.timer --no-legend | awk '{print $1, $2, $3}')"
+echo "Timer: $(systemctl is-active pimpolho-atualizar.timer)"
 echo "Histórico: sudo tail -20 /var/log/pimpolho-atualizar.log"
