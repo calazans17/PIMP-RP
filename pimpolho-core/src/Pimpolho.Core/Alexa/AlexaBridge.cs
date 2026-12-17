@@ -67,7 +67,10 @@ public sealed class AlexaBridge(
                 logger.LogInformation("Alexa abriu o Pimpolho");
                 Warmup();
                 if (_turn is { } antes && antes.HasSaid) return await SpeakAsync(await AskAsync("e aí"), true, endereco);
-                return await SpeakAsync("Oi! Pode falar.", true, endereco);
+                // Fechou por silêncio (regra da Echo, não despedida): ele volta sabendo que é continuação.
+                var voltando = _semDespedida is { } quando && DateTime.UtcNow - quando < Continuacao;
+                _semDespedida = null;
+                return await SpeakAsync(voltando ? "Voltei! Pode continuar." : "Oi! Pode falar.", true, endereco);
 
             case "IntentRequest":
                 var intent = request.GetProperty("intent");
@@ -90,10 +93,12 @@ public sealed class AlexaBridge(
                         var text = Slot(intent, "texto");
                         if (string.IsNullOrWhiteSpace(text)) return await SpeakAsync("Não entendi. Fala de novo?", true, endereco);
                         if (Saindo(text) && _turn?.AwaitingAnswer != true) return await SpeakAsync(Tchau, false, endereco);
+                        // "Até amanhã, vou dormir": ele responde a despedida do jeito dele e aí fecha.
+                        var despedida = Despedida(text) && _turn?.AwaitingAnswer != true;
                         var pensando = AskAsync(text);
                         if (await Task.WhenAny(pensando, Task.Delay(EsperaHmm)) != pensando) _ = HmmAsync(root);
                         var resposta = await pensando;
-                        var pronto = await SpeakAsync(resposta, true, endereco);
+                        var pronto = await SpeakAsync(resposta, !despedida, endereco);
                         logger.LogInformation("Alexa ouviu \"{Texto}\" e respondeu em {Ms} ms: \"{Resposta}\"",
                             text, relogio.ElapsedMilliseconds, resposta);
                         return pronto;
@@ -111,6 +116,9 @@ public sealed class AlexaBridge(
                     type,
                     request.TryGetProperty("reason", out var motivo) ? motivo.ToString() : "-",
                     request.TryGetProperty("error", out var erro) ? erro.ToString() : "-");
+                if (type == "SessionEndedRequest"
+                    && !(request.TryGetProperty("reason", out var r) && r.GetString() == "USER_INITIATED"))
+                    _semDespedida = DateTime.UtcNow;
                 _turn?.Answer(false);
                 return new JsonObject { ["version"] = "1.0", ["response"] = new JsonObject() };
         }
@@ -131,6 +139,17 @@ public sealed class AlexaBridge(
     }
 
     private const string Tchau = "Tchau! Tô por aqui.";
+
+    /// <summary>Até quanto tempo depois de fechar por silêncio o "abre o Pimpolho" conta como continuação.</summary>
+    public static readonly TimeSpan Continuacao = TimeSpan.FromMinutes(30);
+    private DateTime? _semDespedida;
+
+    /// <summary>
+    /// Despedida de verdade dita no meio do papo ("tchau", "até amanhã", "vou dormir"): a conversa só
+    /// acaba assim (ou com "sair"/"chega"). "Valeu" e "boa noite" sozinhos não contam: são obrigado e oi.
+    /// </summary>
+    public static bool Despedida(string text) => Regex.IsMatch(text.Trim().ToLowerInvariant(),
+        @"\btchau(?:zinho)?\b|^(?:então\s+|bom\s+|beleza\s+|valeu\s+)?(?:até\s+(?:amanhã|mais|logo|depois|a próxima)|vou\s+(?:dormir|nessa|indo|sair|deitar)|fui|falou\s+pimpolho|valeu\s+pimpolho|boa\s+noite\s+pimpolho)\b");
 
     private async Task PrepararHmmsAsync()
     {

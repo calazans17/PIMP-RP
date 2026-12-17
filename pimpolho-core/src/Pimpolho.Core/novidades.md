@@ -1,5 +1,7 @@
 # Novidades do Pimpolho (mais novas primeiro)
 
+- 17/12/2026 — Na Alexa a conversa só acaba quando você se despede ("tchau", "até amanhã", "vou dormir"): aí eu me despeço também. Se a Echo fechar porque você ficou quieto, me chama de novo que eu volto de onde parou.
+
 - 16/12/2026 — Na Alexa não sumo mais à toa: "valeu", "deixa pra lá", "sim" e "não" agora são conversa (antes eu ia embora). E quando preciso pensar, solto um "hmm, deixa eu ver" na hora, com a minha voz.
 
 - 16/12/2026 — Comando /logs no app: mostro o log do servidor num painel (ex.: /logs alexa), pra ver o que aconteceu sem precisar abrir a VM.

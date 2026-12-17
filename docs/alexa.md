@@ -27,6 +27,11 @@ Amazon, não vai pra loja e não precisa de certificação.
 - Enquanto pensa (mais de ~1 s), ele já solta um "hmm, deixa eu ver" com a voz dele
   (resposta progressiva da Alexa), e a resposta vem logo atrás.
 - "Valeu", "cancela", "deixa pra lá", "sim" e "não" são conversa, não despedida.
+- A conversa só acaba na despedida: "tchau", "até amanhã", "vou dormir", "valeu Pimpolho"
+  (ele responde a despedida e fecha), ou "sair"/"chega" (fecha na hora).
+- Silêncio a Echo fecha sozinha (~8 s, pergunta "mais alguma coisa?", mais ~8 s): regra da
+  Alexa, sem jeito de mudar. Aí o próximo "Alexa, abre o Pimpolho" volta como continuação
+  ("Voltei! Pode continuar."), na mesma conversa.
 - Pra sair: "tchau", "sair", "chega", "pode sair", "fecha o pimpolho" (ou o "Alexa, para"
   de sempre). Ficar quieto também fecha: ele pergunta "mais alguma coisa?" e, sem resposta,
   encerra.

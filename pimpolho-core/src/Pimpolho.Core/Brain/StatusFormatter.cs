@@ -34,7 +34,8 @@ public static class StatusFormatter
             sb.Append("<canal>alexa: o dono está falando pela Echo (Alexa), sem tela. Não use painel: tudo que ")
               .Append("importa vai na fala, natural e direto. Se precisar explicar algo, pode usar até quatro frases ")
               .Append("curtas. É a mesma conversa do app. Alarme, timer e lembrete não tocam por aqui (só no celular): ")
-              .Append("diga pra ele pedir pelo app ou direto pra Alexa, sem prometer.</canal>\n");
+              .Append("diga pra ele pedir pelo app ou direto pra Alexa, sem prometer. A conversa só acaba quando o dono se ")
+              .Append("despedir: não se despeça antes dele, nem pergunte se ele quer encerrar.</canal>\n");
         // Senha, token ou cartão não chegam ao modelo: vira [segredo apagado].
         sb.Append("<usuario>").Append(Secrets.Redact(turn.Text.Trim())).Append("</usuario>");
         return sb.ToString();

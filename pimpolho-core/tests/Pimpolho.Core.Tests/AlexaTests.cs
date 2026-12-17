@@ -253,13 +253,15 @@ public class AlexaVozDoPimpolhoTests
 
     private sealed class VozFalsa
     {
-        public List<string> Pedidos { get; } = [];
+        // A fala, o "Mais alguma coisa?" e os "hmm" são gerados em paralelo: lista com trava.
+        private readonly List<string> _pedidos = [];
+        public List<string> Pedidos { get { lock (_pedidos) return [.. _pedidos]; } }
         public bool Falha { get; set; }
         public bool Trava { get; set; }
 
         public async Task<byte[]?> Falar(string texto, CancellationToken ct)
         {
-            Pedidos.Add(texto);
+            lock (_pedidos) _pedidos.Add(texto);
             if (Trava) await Task.Delay(Timeout.Infinite, ct);
             return Falha ? null : Encoding.UTF8.GetBytes("mp3:" + texto);
         }
@@ -871,5 +873,87 @@ public class AlexaSemSumirTests
             _ => { pedidos++; return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NoContent)); });
         await ponte.HandleAsync(Conversa("oi"), "https://pimpolho.exemplo");
         Assert.Equal(0, pedidos);
+    }
+}
+
+public class AlexaSoAcabaNaDespedidaTests
+{
+    private sealed class Cerebro : IBrainFactory, IBrain
+    {
+        public List<string> Ouvido { get; } = [];
+        public string Name => "falso";
+        public IBrain Create() => this;
+        public void Reset() { }
+
+        public Task HandleAsync(BrainTurn turn, IActionSink sink, CancellationToken ct)
+        {
+            Ouvido.Add(turn.Text);
+            return sink.SendActionAsync("falar", new JsonObject { ["texto"] = "Dorme bem, até amanhã!" }, ct);
+        }
+    }
+
+    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement;
+
+    private static JsonElement Conversa(string texto) => Json(
+        """{"request":{"type":"IntentRequest","intent":{"name":"ConversaIntent","slots":{"texto":{"name":"texto","value":""" + JsonSerializer.Serialize(texto) + "}}}}}");
+
+    private static AlexaBridge Ponte(Cerebro c) => new(c, new AlexaOptions(), NullLogger<AlexaBridge>.Instance);
+    private static bool Fecha(JsonObject r) => r["response"]!["shouldEndSession"]!.GetValue<bool>();
+    private static string Ssml(JsonObject r) => r["response"]!["outputSpeech"]!["ssml"]!.ToString();
+
+    [Theory]
+    [InlineData("tchau", true)]
+    [InlineData("então tchau pimpolho até amanhã", true)]
+    [InlineData("até amanhã", true)]
+    [InlineData("vou dormir", true)]
+    [InlineData("beleza vou nessa", true)]
+    [InlineData("valeu pimpolho", true)]
+    [InlineData("boa noite pimpolho", true)]
+    [InlineData("valeu", false)]
+    [InlineData("boa noite", false)]
+    [InlineData("o que eu faço até amanhã de manhã", false)]
+    [InlineData("vou dormir tarde hoje, me ajuda a planejar", true)]
+    [InlineData("como você tá", false)]
+    public void Reconhece_despedida(string frase, bool despede) => Assert.Equal(despede, AlexaBridge.Despedida(frase));
+
+    [Fact]
+    public async Task Despedida_ele_responde_e_fecha()
+    {
+        var cerebro = new Cerebro();
+        var r = await Ponte(cerebro).HandleAsync(Conversa("vou dormir, até amanhã"));
+        Assert.True(Fecha(r));
+        Assert.Contains("Dorme bem", Ssml(r));
+        Assert.Single(cerebro.Ouvido);  // a despedida passou pelo cérebro (ele sabe que o dono foi)
+    }
+
+    [Fact]
+    public async Task Conversa_comum_continua_aberta()
+    {
+        var r = await Ponte(new Cerebro()).HandleAsync(Conversa("valeu"));
+        Assert.False(Fecha(r));
+    }
+
+    [Fact]
+    public async Task Fechou_por_silencio_volta_como_continuacao()
+    {
+        var ponte = Ponte(new Cerebro());
+        await ponte.HandleAsync(Json("""{"request":{"type":"SessionEndedRequest","reason":"EXCEEDED_MAX_REPROMPTS"}}"""));
+        Assert.Contains("Voltei", Ssml(await ponte.HandleAsync(Json("""{"request":{"type":"LaunchRequest"}}"""))));
+        Assert.Contains("Oi!", Ssml(await ponte.HandleAsync(Json("""{"request":{"type":"LaunchRequest"}}"""))));
+    }
+
+    [Fact]
+    public async Task Fechou_porque_o_dono_mandou_abre_do_zero()
+    {
+        var ponte = Ponte(new Cerebro());
+        await ponte.HandleAsync(Json("""{"request":{"type":"SessionEndedRequest","reason":"USER_INITIATED"}}"""));
+        Assert.Contains("Oi!", Ssml(await ponte.HandleAsync(Json("""{"request":{"type":"LaunchRequest"}}"""))));
+    }
+
+    [Fact]
+    public void Cerebro_sabe_que_so_acaba_na_despedida_do_dono()
+    {
+        Assert.Contains("só acaba quando o dono se despedir",
+            StatusFormatter.Format(new BrainTurn("oi", null, AlexaBridge.Canal)));
     }
 }
